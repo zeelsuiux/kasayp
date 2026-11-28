@@ -503,7 +503,10 @@ $bankCount = (int)$pdo->query("SELECT COUNT(*) FROM bank_accounts WHERE status =
                     </tr>
                 </thead>
                 <tbody>
-                    <?php if (empty($bills)): ?>
+                    <?php 
+                    $settleModals = [];
+                    if (empty($bills)): 
+                    ?>
                         <tr><td colspan="9" class="text-center py-5 text-muted"><div class="erp-table-empty-state"><div class="mb-2 text-success"><?= svg_icon('circle-check', '', 36) ?></div><div class="fw-bold text-dark mb-1">આ ફિલ્ટર મુજબ કોઈ મુદતના બિલો બાકી નથી.</div><small class="text-muted">બધા વેપારીઓ અને દલાલોના બિલો નિયમિત સમયસર ચૂકવાયેલા છે.</small></div></td></tr>
                     <?php else: ?>
                         <?php foreach ($bills as $b): 
@@ -592,139 +595,7 @@ $bankCount = (int)$pdo->query("SELECT COUNT(*) FROM bank_accounts WHERE status =
                                                 <span>ચૂકવો</span>
                                             </button>
                                         <?php endif; ?>
-
-                                        <!-- Quick Settle Modal -->
-                                        <?php 
-                                            $billCurr = strtoupper($b['payment_currency'] ?? 'INR');
-                                            if ($billCurr !== 'USD') $billCurr = 'INR';
-                                            $isUsdBill = ($billCurr === 'USD');
-                                            $rate = (float)($b['dollar_rate'] ?? 0);
-                                            $isReceivable = ($b['direction'] === 'receivable');
-
-                                            if ($isUsdBill) {
-                                                $usdTotal = round((float)$b['weight'] * (float)$b['dollar_per_carat'], 2);
-                                                if ($usdTotal <= 0 && (float)$b['total_amt'] > 0 && $rate > 0) {
-                                                    $usdTotal = round((float)$b['total_amt'] / $rate, 2);
-                                                }
-                                                $usdPaid = ($rate > 0) ? round((float)$b['paid_amount'] / $rate, 2) : 0.00;
-                                                $nativeBal = max(0.0, round($usdTotal - $usdPaid, 2));
-                                                $currSign = '$';
-                                            } else {
-                                                $nativeBal = max(0.0, (float)$b['balance']);
-                                                $currSign = '₹';
-                                            }
-
-                                            // Rule 1: For receivables, ONLY show bank accounts matching the bill's currency!
-                                            if ($isReceivable) {
-                                                $availAccounts = array_filter($bankAccounts, function($a) use ($billCurr) {
-                                                    return strtoupper($a['currency'] ?? 'INR') === $billCurr;
-                                                });
-                                            } else {
-                                                // Rule 2: For payables, can pay from ANY account!
-                                                $availAccounts = $bankAccounts;
-                                            }
-                                            $modalKey = $b['bill_type'] . $b['id'];
-                                        ?>
-                                        <div class="modal fade" id="payModal<?= $modalKey ?>" tabindex="-1">
-                                            <div class="modal-dialog modal-dialog-centered text-start">
-                                                <div class="modal-content">
-                                                    <form action="<?= BASE_URL ?>/modules/finance/schedule.php" method="POST" id="form_<?= $modalKey ?>" data-bill-currency="<?= $billCurr ?>" onsubmit="return validateScheduleSettle(this);">
-                                                        <?= csrf_field() ?>
-                                                        <input type="hidden" name="action" value="settle_payment">
-                                                        <input type="hidden" name="bill_type" value="<?= e($b['bill_type']) ?>">
-                                                        <input type="hidden" name="bill_id" value="<?= $b['id'] ?>">
-                                                        <input type="hidden" name="direction" value="<?= e($b['direction']) ?>">
-
-                                                        <div class="modal-header <?= $isReceivable ? 'bg-success text-white' : 'bg-danger text-white' ?>">
-                                                            <h6 class="modal-title fw-bold">
-                                                                <?= $isReceivable ? svg_icon('arrow-down-left', 'me-2') . 'વસૂલાત સેટલમેન્ટ (Collection): ' : svg_icon('check', 'me-2') . 'ચુકવણી સેટલમેન્ટ (Payment): ' ?><?= e($b['doc_no']) ?>
-                                                            </h6>
-                                                            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
-                                                        </div>
-                                                        <div class="modal-body">
-                                                            <div class="p-2.5 bg-light rounded-3 mb-3 border">
-                                                                <div class="d-flex justify-content-between align-items-center mb-1">
-                                                                    <span>પાર્ટીનું નામ: <strong><?= e($b['party_name']) ?></strong></span>
-                                                                    <span class="badge <?= $isUsdBill ? 'bg-success' : 'bg-primary' ?> px-2 py-1 font-mono">
-                                                                        <?= $isUsdBill ? 'USD ($)' : 'INR (₹)' ?>
-                                                                    </span>
-                                                                </div>
-                                                                <div>કુલ બાકી રકમ: 
-                                                                    <?php if ($isUsdBill): ?>
-                                                                        <strong class="<?= $isReceivable ? 'text-success' : 'text-danger' ?> fs-5 font-mono">$ <?= number_format($nativeBal, 2) ?></strong>
-                                                                        <small class="text-muted ms-1">(₹ <?= format_inr($b['balance']) ?> @ ₹<?= number_format($rate, 2) ?>)</small>
-                                                                    <?php else: ?>
-                                                                        <strong class="<?= $isReceivable ? 'text-success' : 'text-danger' ?> fs-5 font-mono"><?= format_inr($b['balance']) ?></strong>
-                                                                    <?php endif; ?>
-                                                                </div>
-                                                            </div>
-
-                                                            <div class="mb-3">
-                                                                <label class="form-label small fw-bold text-muted"><?= $isReceivable ? 'જમા લેવાની રકમ (Collection Amount ' . ($isUsdBill ? 'USD $' : 'INR ₹') . ') *' : 'સેટલ કરવાની રકમ (Settle Amount ' . ($isUsdBill ? 'USD $' : 'INR ₹') . ') *' ?></label>
-                                                                <input type="number" step="0.01" name="settle_amount" class="form-control fw-bold font-mono <?= $isReceivable ? 'text-success' : 'text-danger' ?>" value="<?= $nativeBal ?>" max="<?= $nativeBal ?>" required oninput="recalcScheduleFX('<?= $modalKey ?>')">
-                                                                <small class="text-muted">પૂરેપૂરી રકમ અથવા અંશતઃ (Partial) રકમ દાખલ કરો.</small>
-                                                            </div>
-
-                                                            <div class="mb-3">
-                                                                <label class="form-label small fw-bold text-muted"><?= $isReceivable ? 'જમા તારીખ (Received Date) *' : 'ચુકવણી તારીખ (Paid Date) *' ?></label>
-                                                                <input type="date" name="chukvya_date" class="form-control" value="<?= date('Y-m-d') ?>" required>
-                                                            </div>
-
-                                                            <div class="mb-3">
-                                                                <label class="form-label small fw-bold text-muted">
-                                                                    <?= svg_icon('building-columns', 'text-primary me-1') ?><?= $isReceivable ? 'કયા Bank / Cash ખાતામાં રકમ જમા થઈ? (માત્ર <span class="badge bg-success-subtle text-success">' . $billCurr . '</span> ખાતાઓ) *' : 'કયા Bank / Cash ખાતામાંથી ચુકવણી કરવી? *' ?>
-                                                                </label>
-                                                                <select name="bank_account_id" class="form-select no-search fw-semibold" required onchange="onScheduleAccountChange(this, '<?= $modalKey ?>', '<?= $billCurr ?>')">
-                                                                    <?php if (empty($availAccounts)): ?>
-                                                                        <option value="" disabled selected>⚠️ સિસ્ટમમાં કોઈ સક્રિય <?= $billCurr ?> બેંક/રોકડ ખાતું નથી!</option>
-                                                                    <?php else: ?>
-                                                                        <option value="">-- ખાતું પસંદ કરો --</option>
-                                                                        <?php foreach ($availAccounts as $acc): ?>
-                                                                            <?php $accCurr = $acc['currency'] ?? 'INR'; ?>
-                                                                            <option value="<?= $acc['id'] ?>" data-balance="<?= (float)$acc['current_balance'] ?>" data-name="<?= e($acc['account_name']) ?>" data-currency="<?= $accCurr ?>">
-                                                                                <?= e($acc['account_name']) ?> (<?= $accCurr ?> - Bal: <?= ($accCurr === 'USD' ? '$ ' . number_format((float)$acc['current_balance'], 2) : format_inr($acc['current_balance'])) ?>)
-                                                                            </option>
-                                                                        <?php endforeach; ?>
-                                                                    <?php endif; ?>
-                                                                </select>
-                                                                <?php if ($isReceivable): ?>
-                                                                    <small class="text-muted">વેચાણ કલેક્શન માત્ર બિલના ચલણ (<?= $billCurr ?>) વાળા ખાતામાં જ જમા લઈ શકાશે.</small>
-                                                                <?php endif; ?>
-                                                            </div>
-
-                                                            <?php if (!$isReceivable): ?>
-                                                                <!-- Dynamic Cross-Currency Box for Payables (Rule 2) -->
-                                                                <div class="cross-currency-box border border-primary-subtle rounded-3 p-3 mb-3 bg-primary-subtle bg-opacity-10" id="cc_box_<?= $modalKey ?>" style="display: none;">
-                                                                    <div class="d-flex align-items-center gap-1.5 mb-2 text-primary fw-bold small">
-                                                                        <?= svg_icon('arrow-right-arrow-left') ?>
-                                                                        <span>ક્રોસ કરન્સી ચુકવણી વિગત (Cross-Currency FX)</span>
-                                                                    </div>
-                                                                    <div class="row g-2 mb-2">
-                                                                        <div class="col-6">
-                                                                            <label class="form-label small fw-bold text-muted mb-1">કન્વર્ઝન રેટ (₹/$) *</label>
-                                                                            <input type="number" step="0.0001" name="exchange_rate" class="form-control form-control-sm font-mono cc-rate" value="<?= $rate > 0 ? $rate : 86.50 ?>" placeholder="86.50" oninput="recalcScheduleFX('<?= $modalKey ?>')">
-                                                                        </div>
-                                                                        <div class="col-6">
-                                                                            <label class="form-label small fw-bold text-muted mb-1">બેંક ખર્ચ / ફી (Expense)</label>
-                                                                            <input type="number" step="0.01" name="bank_expense" class="form-control form-control-sm font-mono cc-expense" value="0.00" placeholder="0.00" oninput="recalcScheduleFX('<?= $modalKey ?>')">
-                                                                        </div>
-                                                                    </div>
-                                                                    <div class="p-2.5 bg-white rounded border small font-mono cc-summary text-dark" id="cc_summary_<?= $modalKey ?>">
-                                                                        <!-- Computed by JS -->
-                                                                    </div>
-                                                                </div>
-                                                            <?php endif; ?>
-                                                        </div>
-                                                        <div class="modal-footer">
-                                                            <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">રદ કરો</button>
-                                                            <button type="submit" class="btn <?= $isReceivable ? 'btn-success' : 'btn-danger' ?> btn-sm fw-bold" <?= ($isReceivable && empty($availAccounts)) ? 'disabled' : '' ?>>
-                                                                <?= $isReceivable ? svg_icon('arrow-down-left', 'me-1') . 'રકમ જમા લો (Confirm Collection)' : svg_icon('check', 'me-1') . 'ચુકવણી જમા કરો (Confirm Payment)' ?>
-                                                            </button>
-                                                        </div>
-                                                    </form>
-                                                </div>
-                                            </div>
-                                        </div>
+                                        <?php $settleModals[] = $b; ?>
                                     <?php else: ?>
                                         <span class="badge bg-success-subtle text-success"><?= svg_icon('check', 'me-1') ?>Settled</span>
                                     <?php endif; ?>
@@ -737,6 +608,142 @@ $bankCount = (int)$pdo->query("SELECT COUNT(*) FROM bank_accounts WHERE status =
         </div>
     </div>
 </div>
+
+<!-- Quick Settle Modals Rendered Outside Table To Prevent Backdrop Freeze & Stacking Traps -->
+<?php if (!empty($settleModals)): ?>
+    <?php foreach ($settleModals as $b): 
+        $billCurr = strtoupper($b['payment_currency'] ?? 'INR');
+        if ($billCurr !== 'USD') $billCurr = 'INR';
+        $isUsdBill = ($billCurr === 'USD');
+        $rate = (float)($b['dollar_rate'] ?? 0);
+        $isReceivable = ($b['direction'] === 'receivable');
+
+        if ($isUsdBill) {
+            $usdTotal = round((float)$b['weight'] * (float)$b['dollar_per_carat'], 2);
+            if ($usdTotal <= 0 && (float)$b['total_amt'] > 0 && $rate > 0) {
+                $usdTotal = round((float)$b['total_amt'] / $rate, 2);
+            }
+            $usdPaid = ($rate > 0) ? round((float)$b['paid_amount'] / $rate, 2) : 0.00;
+            $nativeBal = max(0.0, round($usdTotal - $usdPaid, 2));
+            $currSign = '$';
+        } else {
+            $nativeBal = max(0.0, (float)$b['balance']);
+            $currSign = '₹';
+        }
+
+        // Rule 1: For receivables, ONLY show bank accounts matching the bill's currency!
+        if ($isReceivable) {
+            $availAccounts = array_filter($bankAccounts, function($a) use ($billCurr) {
+                return strtoupper($a['currency'] ?? 'INR') === $billCurr;
+            });
+        } else {
+            // Rule 2: For payables, can pay from ANY account!
+            $availAccounts = $bankAccounts;
+        }
+        $modalKey = $b['bill_type'] . $b['id'];
+    ?>
+    <div class="modal fade" id="payModal<?= $modalKey ?>" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered text-start">
+            <div class="modal-content shadow border-0 rounded-4">
+                <form action="<?= BASE_URL ?>/modules/finance/schedule.php" method="POST" id="form_<?= $modalKey ?>" data-bill-currency="<?= $billCurr ?>" onsubmit="return validateScheduleSettle(this);">
+                    <?= csrf_field() ?>
+                    <input type="hidden" name="action" value="settle_payment">
+                    <input type="hidden" name="bill_type" value="<?= e($b['bill_type']) ?>">
+                    <input type="hidden" name="bill_id" value="<?= $b['id'] ?>">
+                    <input type="hidden" name="direction" value="<?= e($b['direction']) ?>">
+
+                    <div class="modal-header <?= $isReceivable ? 'bg-success text-white' : 'bg-danger text-white' ?>">
+                        <h6 class="modal-title fw-bold">
+                            <?= $isReceivable ? svg_icon('arrow-down-left', 'me-2') . 'વસૂલાત સેટલમેન્ટ (Collection): ' : svg_icon('check', 'me-2') . 'ચુકવણી સેટલમેન્ટ (Payment): ' ?><?= e($b['doc_no']) ?>
+                        </h6>
+                        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                    </div>
+                    <div class="modal-body">
+                        <div class="p-2.5 bg-light rounded-3 mb-3 border">
+                            <div class="d-flex justify-content-between align-items-center mb-1">
+                                <span>પાર્ટીનું નામ: <strong><?= e($b['party_name']) ?></strong></span>
+                                <span class="badge <?= $isUsdBill ? 'bg-success' : 'bg-primary' ?> px-2 py-1 font-mono">
+                                    <?= $isUsdBill ? 'USD ($)' : 'INR (₹)' ?>
+                                </span>
+                            </div>
+                            <div>કુલ બાકી રકમ: 
+                                <?php if ($isUsdBill): ?>
+                                    <strong class="<?= $isReceivable ? 'text-success' : 'text-danger' ?> fs-5 font-mono">$ <?= number_format($nativeBal, 2) ?></strong>
+                                    <small class="text-muted ms-1">(₹ <?= format_inr($b['balance']) ?> @ ₹<?= number_format($rate, 2) ?>)</small>
+                                <?php else: ?>
+                                    <strong class="<?= $isReceivable ? 'text-success' : 'text-danger' ?> fs-5 font-mono"><?= format_inr($b['balance']) ?></strong>
+                                <?php endif; ?>
+                            </div>
+                        </div>
+
+                        <div class="mb-3">
+                            <label class="form-label small fw-bold text-muted"><?= $isReceivable ? 'જમા લેવાની રકમ (Collection Amount ' . ($isUsdBill ? 'USD $' : 'INR ₹') . ') *' : 'સેટલ કરવાની રકમ (Settle Amount ' . ($isUsdBill ? 'USD $' : 'INR ₹') . ') *' ?></label>
+                            <input type="number" step="0.01" name="settle_amount" class="form-control fw-bold font-mono <?= $isReceivable ? 'text-success' : 'text-danger' ?>" value="<?= $nativeBal ?>" max="<?= $nativeBal ?>" required oninput="recalcScheduleFX('<?= $modalKey ?>')">
+                            <small class="text-muted">પૂરેપૂરી રકમ અથવા અંશતઃ (Partial) રકમ દાખલ કરો.</small>
+                        </div>
+
+                        <div class="mb-3">
+                            <label class="form-label small fw-bold text-muted"><?= $isReceivable ? 'જમા તારીખ (Received Date) *' : 'ચુકવણી તારીખ (Paid Date) *' ?></label>
+                            <input type="date" name="chukvya_date" class="form-control" value="<?= date('Y-m-d') ?>" required>
+                        </div>
+
+                        <div class="mb-3">
+                            <label class="form-label small fw-bold text-muted">
+                                <?= svg_icon('building-columns', 'text-primary me-1') ?><?= $isReceivable ? 'કયા Bank / Cash ખાતામાં રકમ જમા થઈ? (માત્ર <span class="badge bg-success-subtle text-success">' . $billCurr . '</span> ખાતાઓ) *' : 'કયા Bank / Cash ખાતામાંથી ચુકવણી કરવી? *' ?>
+                            </label>
+                            <select name="bank_account_id" class="form-select no-search fw-semibold" required onchange="onScheduleAccountChange(this, '<?= $modalKey ?>', '<?= $billCurr ?>')">
+                                <?php if (empty($availAccounts)): ?>
+                                    <option value="" disabled selected>⚠️ સિસ્ટમમાં કોઈ સક્રિય <?= $billCurr ?> બેંક/રોકડ ખાતું નથી!</option>
+                                <?php else: ?>
+                                    <option value="">-- ખાતું પસંદ કરો --</option>
+                                    <?php foreach ($availAccounts as $acc): ?>
+                                        <?php $accCurr = $acc['currency'] ?? 'INR'; ?>
+                                        <option value="<?= $acc['id'] ?>" data-balance="<?= (float)$acc['current_balance'] ?>" data-name="<?= e($acc['account_name']) ?>" data-currency="<?= $accCurr ?>">
+                                            <?= e($acc['account_name']) ?> (<?= $accCurr ?> - Bal: <?= ($accCurr === 'USD' ? '$ ' . number_format((float)$acc['current_balance'], 2) : format_inr($acc['current_balance'])) ?>)
+                                        </option>
+                                    <?php endforeach; ?>
+                                <?php endif; ?>
+                            </select>
+                            <?php if ($isReceivable): ?>
+                                <small class="text-muted">વેચાણ કલેક્શન માત્ર બિલના ચલણ (<?= $billCurr ?>) વાળા ખાતામાં જ જમા લઈ શકાશે.</small>
+                            <?php endif; ?>
+                        </div>
+
+                        <?php if (!$isReceivable): ?>
+                            <!-- Dynamic Cross-Currency Box for Payables (Rule 2) -->
+                            <div class="cross-currency-box border border-primary-subtle rounded-3 p-3 mb-3 bg-primary-subtle bg-opacity-10" id="cc_box_<?= $modalKey ?>" style="display: none;">
+                                <div class="d-flex align-items-center gap-1.5 mb-2 text-primary fw-bold small">
+                                    <?= svg_icon('arrow-right-arrow-left') ?>
+                                    <span>ક્રોસ કરન્સી ચુકવણી વિગત (Cross-Currency FX)</span>
+                                </div>
+                                <div class="row g-2 mb-2">
+                                    <div class="col-6">
+                                        <label class="form-label small fw-bold text-muted mb-1">કન્વર્ઝન રેટ (₹/$) *</label>
+                                        <input type="number" step="0.0001" name="exchange_rate" class="form-control form-control-sm font-mono cc-rate" value="<?= $rate > 0 ? $rate : 86.50 ?>" placeholder="86.50" oninput="recalcScheduleFX('<?= $modalKey ?>')">
+                                    </div>
+                                    <div class="col-6">
+                                        <label class="form-label small fw-bold text-muted mb-1">બેંક ખર્ચ / ફી (Expense)</label>
+                                        <input type="number" step="0.01" name="bank_expense" class="form-control form-control-sm font-mono cc-expense" value="0.00" placeholder="0.00" oninput="recalcScheduleFX('<?= $modalKey ?>')">
+                                    </div>
+                                </div>
+                                <div class="p-2.5 bg-white rounded border small font-mono cc-summary text-dark" id="cc_summary_<?= $modalKey ?>">
+                                    <!-- Computed by JS -->
+                                </div>
+                            </div>
+                        <?php endif; ?>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-secondary btn-sm px-3" data-bs-dismiss="modal">રદ કરો</button>
+                        <button type="submit" class="btn <?= $isReceivable ? 'btn-success' : 'btn-danger' ?> btn-sm fw-bold px-3 py-1.5" <?= ($isReceivable && empty($availAccounts)) ? 'disabled' : '' ?>>
+                            <?= $isReceivable ? svg_icon('arrow-down-left', 'me-1') . 'રકમ જમા લો (Confirm Collection)' : svg_icon('check', 'me-1') . 'ચુકવણી જમા કરો (Confirm Payment)' ?>
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+    <?php endforeach; ?>
+<?php endif; ?>
 
 <script>
 function onScheduleAccountChange(selectEl, modalKey, billCurr) {
