@@ -413,33 +413,43 @@ function apply_packet_stage_transition(
 
     if ($presentWeight > 0) {
         $packet['weight'] = $presentWeight;
+        $packet['original_weight'] = $presentWeight;
         $packet['current_weight'] = $presentWeight;
     } else {
-        $existingWeight = (float)($packet['current_weight'] ?? $packet['weight'] ?? 0);
+        $existingWeight = max(
+            (float)($packet['current_weight'] ?? 0),
+            (float)($packet['weight'] ?? 0),
+            (float)($packet['original_weight'] ?? 0)
+        );
         if ($existingWeight <= 0) {
-            $wStmt = $pdo->prepare("SELECT weight, current_weight, kapan_id FROM packets WHERE id = ?");
+            $wStmt = $pdo->prepare("SELECT weight, original_weight, current_weight, kapan_id FROM packets WHERE id = ?");
             $wStmt->execute([$packetId]);
             $wRow = $wStmt->fetch(PDO::FETCH_ASSOC);
             if ($wRow) {
-                $dbWt = (float)($wRow['current_weight'] > 0 ? $wRow['current_weight'] : $wRow['weight']);
+                $dbWt = max(
+                    (float)($wRow['current_weight'] ?? 0),
+                    (float)($wRow['weight'] ?? 0),
+                    (float)($wRow['original_weight'] ?? 0)
+                );
                 if ($dbWt > 0) {
                     $presentWeight = $dbWt;
-                    $packet['current_weight'] = $dbWt;
-                    $packet['weight'] = $dbWt;
                 } elseif (!empty($wRow['kapan_id'])) {
-                    $kStmt = $pdo->prepare("SELECT avg_weight FROM kapans WHERE id = ?");
+                    $kStmt = $pdo->prepare("SELECT total_weight, total_pcs, avg_weight FROM kapans WHERE id = ?");
                     $kStmt->execute([(int)$wRow['kapan_id']]);
-                    $avgWt = (float)$kStmt->fetchColumn();
-                    if ($avgWt > 0) {
-                        $presentWeight = $avgWt;
-                        $packet['current_weight'] = $avgWt;
-                        $packet['weight'] = $avgWt;
+                    $kRow = $kStmt->fetch(PDO::FETCH_ASSOC);
+                    if ($kRow && (int)($kRow['total_pcs'] ?? 0) > 0 && (float)($kRow['total_weight'] ?? 0) > 0) {
+                        $presentWeight = round((float)$kRow['total_weight'] / (int)$kRow['total_pcs'], 3);
+                    } elseif (!empty($kRow['avg_weight']) && (float)$kRow['avg_weight'] > 0) {
+                        $presentWeight = (float)$kRow['avg_weight'];
                     }
                 }
             }
         } else {
             $presentWeight = $existingWeight;
         }
+        $packet['current_weight'] = $presentWeight;
+        $packet['weight'] = $presentWeight;
+        $packet['original_weight'] = $presentWeight;
     }
 
     $lsStatus = $packet['ls_status'] ?? 'pending';
@@ -577,12 +587,14 @@ function apply_packet_stage_transition(
         status = ?,
         current_weight = CASE WHEN ? > 0 THEN ? WHEN ? > 0 THEN ? ELSE current_weight END,
         weight = CASE WHEN ? > 0 THEN ? WHEN ? > 0 THEN ? ELSE weight END,
+        original_weight = CASE WHEN ? > 0 THEN ? ELSE original_weight END,
         polish_weight = CASE WHEN ? > 0 THEN ? ELSE polish_weight END
         WHERE id = ?");
     $upd->execute([
         $destStage, $newLocation, $targetPacketPartyId, $assignedFactoryTypeToSave, $lsStatus, $packetStatus,
         $presentWeight, $presentWeight, $polishWeight, $polishWeight,
         $presentWeight, $presentWeight, $polishWeight, $polishWeight,
+        $presentWeight, $presentWeight,
         $polishWeight, $polishWeight,
         $packetId
     ]);

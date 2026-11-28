@@ -24,6 +24,32 @@ if (($_GET['view'] ?? '') === 'outsource') {
 $pdo = getDbConnection();
 ensure_packets_dynamic_stage_column();
 
+// Auto-heal and keep weight, original_weight, current_weight consistent and non-zero
+try {
+    $pdo->exec("
+        UPDATE packets
+        SET current_weight = CASE WHEN COALESCE(current_weight, 0) <= 0 THEN weight ELSE current_weight END,
+            original_weight = CASE WHEN COALESCE(original_weight, 0) <= 0 THEN weight ELSE original_weight END
+        WHERE COALESCE(weight, 0) > 0 AND (COALESCE(current_weight, 0) <= 0 OR COALESCE(original_weight, 0) <= 0)
+    ");
+    $pdo->exec("
+        UPDATE packets
+        SET weight = CASE WHEN COALESCE(weight, 0) <= 0 THEN current_weight ELSE weight END,
+            original_weight = CASE WHEN COALESCE(original_weight, 0) <= 0 THEN current_weight ELSE original_weight END
+        WHERE COALESCE(current_weight, 0) > 0 AND (COALESCE(weight, 0) <= 0 OR COALESCE(original_weight, 0) <= 0)
+    ");
+    $pdo->exec("
+        UPDATE packets
+        SET weight = (SELECT ROUND(k.total_weight / k.total_pcs, 3) FROM kapans k WHERE k.id = packets.kapan_id),
+            original_weight = (SELECT ROUND(k.total_weight / k.total_pcs, 3) FROM kapans k WHERE k.id = packets.kapan_id),
+            current_weight = (SELECT ROUND(k.total_weight / k.total_pcs, 3) FROM kapans k WHERE k.id = packets.kapan_id)
+        WHERE (COALESCE(weight, 0) <= 0 AND COALESCE(current_weight, 0) <= 0 AND COALESCE(original_weight, 0) <= 0)
+          AND kapan_id IN (SELECT id FROM kapans WHERE total_pcs > 0 AND total_weight > 0)
+    ");
+} catch (\Throwable $e) {
+    // Non-fatal
+}
+
 // Batch edit original Pcs weights directly from Job Work Stock.
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && (($_POST['action'] ?? '') === 'update_packet_original_weights')) {
     validate_csrf();
@@ -55,11 +81,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (($_POST['action'] ?? '') === 'upda
 
             $updateStmt = $pdo->prepare("
                 UPDATE packets
-                SET weight = ?, original_weight = ?,
-                    current_weight = CASE
-                        WHEN COALESCE(current_weight, 0) <= 0 THEN ?
-                        ELSE COALESCE(current_weight, 0)
-                    END
+                SET weight = ?, original_weight = ?, current_weight = ?
                 WHERE id = ? AND kapan_id = ?
             ");
 
@@ -502,8 +524,18 @@ $detailSql = "
         p.packet_no,
         p.diamond_no,
         p.barcode,
-        p.weight as orig_weight,
-        COALESCE(p.current_weight, p.weight) as cur_weight,
+        CASE
+            WHEN COALESCE(p.weight, 0) > 0 THEN p.weight
+            WHEN COALESCE(p.original_weight, 0) > 0 THEN p.original_weight
+            WHEN COALESCE(p.current_weight, 0) > 0 THEN p.current_weight
+            ELSE 0
+        END as orig_weight,
+        CASE
+            WHEN COALESCE(p.current_weight, 0) > 0 THEN p.current_weight
+            WHEN COALESCE(p.weight, 0) > 0 THEN p.weight
+            WHEN COALESCE(p.original_weight, 0) > 0 THEN p.original_weight
+            ELSE 0
+        END as cur_weight,
         p.current_stage,
         p.current_location,
         p.expected_shape,
@@ -1119,8 +1151,12 @@ $normActiveStage = normalize_process_stage($filterStage);
                                                     $cleanedPkt = preg_replace('/^(?:kapan[\s\-_]+|[a-z0-9]+[\-_]+pkt[\-_]+|pkt[\-_]+)/i', '', $rawPktNo);
                                                     $pktDisplay = ($cleanedPkt !== '' && $cleanedPkt !== $rawPktNo) ? $cleanedPkt : $rawPktNo;
                                                 }
-                                                $rCurWt = (float)($row['cur_weight'] ?? $row['orig_weight'] ?? 0);
-                                                $rOrigWt = (float)($row['orig_weight'] ?? 0);
+                                                $rCurWt = (float)($row['cur_weight'] > 0 ? $row['cur_weight'] : ($row['orig_weight'] > 0 ? $row['orig_weight'] : 0));
+                                                $rOrigWt = (float)($row['orig_weight'] > 0 ? $row['orig_weight'] : ($row['cur_weight'] > 0 ? $row['cur_weight'] : 0));
+                                                if ($rOrigWt <= 0 && !empty($kData['total_pcs']) && (int)$kData['total_pcs'] > 0 && (float)$kData['total_weight'] > 0) {
+                                                    $rOrigWt = round((float)$kData['total_weight'] / (int)$kData['total_pcs'], 3);
+                                                    $rCurWt = $rOrigWt;
+                                                }
                                                 $predictedPolishWt = (float)($row['predicted_polish_weight'] ?? 0);
                                                 $storedPolishWt = (float)($row['polish_weight'] ?? 0);
                                                 $isPolishedStage = strtolower(trim((string)$rawSt)) === 'polished';

@@ -29,7 +29,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
     } else {
         try {
             $pdo->beginTransaction();
-            $updPktStmt = $pdo->prepare("UPDATE packets SET weight = ?, current_weight = ? WHERE id = ? AND kapan_id = ?");
+            $updPktStmt = $pdo->prepare("UPDATE packets SET weight = ?, original_weight = ?, current_weight = ? WHERE id = ? AND kapan_id = ?");
             $updatedCount = 0;
 
             if (is_array($weights)) {
@@ -37,7 +37,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
                     $pktId = (int)$pktId;
                     $wt = round((float)$rawWeight, 3);
                     if ($pktId > 0 && $wt > 0) {
-                        $updPktStmt->execute([$wt, $wt, $pktId, $id]);
+                        $updPktStmt->execute([$wt, $wt, $wt, $pktId, $id]);
                         $updatedCount++;
                     }
                 }
