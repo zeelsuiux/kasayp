@@ -78,8 +78,21 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
     $paymentAmt  = round($weight * $pricePerCt, 2);
     $brokeragePct = (float)($_POST['brokerage_percent'] ?? 0.00);
     $brokerageAmt = round($paymentAmt * ($brokeragePct / 100), 2);
-    $acGstAmt    = (float)($_POST['ac_gst_amount'] ?? 0.00);
-    $netAmt      = round($paymentAmt + $acGstAmt, 2);
+    $acPct = (float)($_POST['ac_percent'] ?? 0.00);
+    $acAmt = !empty($_POST['ac_amount']) ? (float)$_POST['ac_amount'] : round($paymentAmt * ($acPct / 100), 2);
+
+    // Formula: (Weight * Price) = payment - DALALI - AC = NET PAYMENT
+    $netPayment = round($paymentAmt - $brokerageAmt - $acAmt, 2);
+    if ($paymentCurrency === 'USD' && ($dollarRate === null || $dollarRate <= 0)) {
+        // Stand Dollar deal
+        $netPayment = 0.00;
+    }
+
+    $gstPct = (float)($_POST['gst_percent'] ?? 0.00);
+    $gstAmt = !empty($_POST['gst_amount']) ? (float)$_POST['gst_amount'] : round($netPayment * ($gstPct / 100), 2);
+    $acGstAmt = round($acAmt + $gstAmt, 2);
+    $totalReceivable = round($netPayment + $gstAmt, 2);
+    $netAmt = $totalReceivable;
 
     $dueDays     = (int)($_POST['due_days'] ?? $sale['due_days']);
     $dueDate     = date('Y-m-d', strtotime($saleDate . " +$dueDays days"));
@@ -101,14 +114,16 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
             $stmt = $pdo->prepare("UPDATE rough_sales SET 
                 sale_date = ?, payment_currency = ?, party_id = ?, broker_id = ?, pcs = ?, weight = ?,
                 dollar_per_carat = ?, dollar_rate = ?, price_per_carat_inr = ?, payment_amount = ?, brokerage_percent = ?,
-                brokerage_amount = ?, ac_gst_amount = ?, net_amount = ?, due_days = ?,
+                brokerage_amount = ?, ac_percent = ?, ac_amount = ?, gst_percent = ?, gst_amount = ?,
+                ac_gst_amount = ?, net_amount = ?, due_days = ?,
                 due_date = ?, notes = ?
                 WHERE id = ?");
 
             $stmt->execute([
                 $saleDate, $paymentCurrency, $partyId, $brokerId, $pcs, $weight,
                 $dollarPerCarat, $dollarRate, $pricePerCt, $paymentAmt, $brokeragePct,
-                $brokerageAmt, $acGstAmt, $netAmt, $dueDays,
+                $brokerageAmt, $acPct, $acAmt, $gstPct, $gstAmt,
+                $acGstAmt, $netAmt, $dueDays,
                 $dueDate, $notes, $id
             ]);
 
@@ -267,18 +282,26 @@ require_once __DIR__ . '/../../includes/header.php';
 
                     <div class="row g-3 mt-1">
                         <div class="col-md-4">
-                            <label class="form-label small fw-bold text-muted">દલાલી % (Brokerage %)</label>
+                            <label class="form-label small fw-bold text-muted">દલાલી % (DALALI %)</label>
                             <input type="number" step="0.01" name="brokerage_percent" id="brokerage_percent" class="form-control font-mono" value="<?= (float)$sale['brokerage_percent'] ?>">
+                            <small class="text-muted d-block mt-1">વેચાણ પેમેન્ટમાંથી કપાશે (-)</small>
                         </div>
                         <div class="col-md-4">
-                            <label class="form-label small fw-bold text-muted">A/C GST ખર્ચ (INR)</label>
-                            <input type="number" step="0.01" name="ac_gst_amount" id="ac_gst_amount" class="form-control font-mono" value="<?= (float)$sale['ac_gst_amount'] ?>">
+                            <label class="form-label small fw-bold text-muted">A/C કપાત (AC %)</label>
+                            <input type="number" step="0.01" name="ac_percent" id="ac_percent" class="form-control font-mono" value="<?= (float)($sale['ac_percent'] ?? 0.00) ?>">
+                            <small class="text-muted d-block mt-1">વેચાણ પેમેન્ટમાંથી કપાશે (-)</small>
                         </div>
                         <div class="col-md-4">
+                            <label class="form-label small fw-bold text-muted">GST % (Tax)</label>
+                            <input type="number" step="0.01" name="gst_percent" id="gst_percent" class="form-control font-mono" value="<?= (float)($sale['gst_percent'] ?? 0.00) ?>">
+                            <small class="text-muted d-block mt-1">GST લાગુ કરતાં બેંકમાં લેવડ-દેવડ (+)</small>
+                        </div>
+                        <input type="hidden" name="ac_gst_amount" id="ac_gst_amount" value="<?= (float)$sale['ac_gst_amount'] ?>">
+                        <div class="col-md-6">
                             <label class="form-label small fw-bold text-muted">મુદત દિવસો (Due Days)</label>
                             <input type="number" name="due_days" id="due_days" class="form-control font-mono" value="<?= (int)$sale['due_days'] ?>" min="0">
                         </div>
-                        <div class="col-md-12">
+                        <div class="col-md-6">
                             <label class="form-label small fw-bold text-muted">ચુકવણી તારીખ (Due Date)</label>
                             <input type="date" id="disp_due_date" class="form-control font-mono bg-light" value="<?= e($sale['due_date']) ?>" readonly>
                         </div>
@@ -287,16 +310,20 @@ require_once __DIR__ . '/../../includes/header.php';
                     <!-- Live Calculation Pill Banner -->
                     <div class="p-3 mt-3 bg-light rounded-3 border">
                         <div class="row text-center g-2">
-                            <div class="col-6 col-md-4">
-                                <small class="text-muted d-block">રફ વેચાણ રકમ</small>
+                            <div class="col-6 col-md-3">
+                                <small class="text-muted d-block">વેચાણ પેમેન્ટ (Payment)</small>
                                 <strong class="fs-6 font-mono text-dark" id="disp_payment_amt"><?= format_inr($sale['payment_amount']) ?></strong>
                             </div>
-                            <div class="col-6 col-md-4">
-                                <small class="text-muted d-block">દલાલી રકમ</small>
-                                <strong class="fs-6 font-mono text-warning-emphasis" id="disp_brokerage_amt"><?= format_inr($sale['brokerage_amount']) ?></strong>
+                            <div class="col-6 col-md-3">
+                                <small class="text-muted d-block">- દલાલી (DALALI)</small>
+                                <strong class="fs-6 font-mono text-danger" id="disp_brokerage_amt">- <?= format_inr($sale['brokerage_amount']) ?></strong>
                             </div>
-                            <div class="col-12 col-md-4">
-                                <small class="text-muted d-block">કુલ લેવાની રકમ (Net Receivable)</small>
+                            <div class="col-6 col-md-3">
+                                <small class="text-muted d-block">- AC કપાત (AC)</small>
+                                <strong class="fs-6 font-mono text-danger" id="disp_ac_amt">- <?= format_inr($sale['ac_amount'] ?? 0) ?></strong>
+                            </div>
+                            <div class="col-6 col-md-3">
+                                <small class="text-muted d-block">કુલ લેવાની રકમ (NET RECEIVABLE)</small>
                                 <strong class="fs-6 font-mono text-success" id="disp_net_amount"><?= format_inr($sale['net_amount']) ?></strong>
                             </div>
                         </div>
@@ -359,15 +386,30 @@ function recalcRoughSale() {
     }
 
     const wt = parseFloat(document.getElementById('weight').value) || 0;
-    const payAmt = Math.round((wt * rateInr) * 100) / 100;
-    const brokerPct = parseFloat(document.getElementById('brokerage_percent').value) || 0;
-    const brokerAmt = Math.round((payAmt * (brokerPct / 100)) * 100) / 100;
-    const gstAmt = parseFloat(document.getElementById('ac_gst_amount').value) || 0;
-    const netAmt = Math.round((payAmt + gstAmt) * 100) / 100;
+    const isStand = isUsd && (parseFloat(dpcInput?.value) || 0) > 0 && (parseFloat(drateInput?.value) || 0) <= 0;
+    const dpc = parseFloat(dpcInput?.value) || 0;
 
-    document.getElementById('disp_payment_amt').innerText = '₹ ' + payAmt.toLocaleString('en-IN', {minimumFractionDigits: 2});
-    document.getElementById('disp_brokerage_amt').innerText = '₹ ' + brokerAmt.toLocaleString('en-IN', {minimumFractionDigits: 2});
-    document.getElementById('disp_net_amount').innerText = '₹ ' + netAmt.toLocaleString('en-IN', {minimumFractionDigits: 2});
+    const payAmt = isStand ? Math.round(wt * dpc * 100) / 100 : Math.round((wt * rateInr) * 100) / 100;
+    const brokerPct = parseFloat(document.getElementById('brokerage_percent')?.value) || 0;
+    const brokerAmt = Math.round((payAmt * (brokerPct / 100)) * 100) / 100;
+    const acPct = parseFloat(document.getElementById('ac_percent')?.value) || 0;
+    const acAmt = Math.round((payAmt * (acPct / 100)) * 100) / 100;
+
+    // Formula: payment - DALALI - AC = NET PAYMENT
+    const netPayment = Math.max(0, Math.round((payAmt - brokerAmt - acAmt) * 100) / 100);
+    const gstPct = parseFloat(document.getElementById('gst_percent')?.value) || 0;
+    const gstAmt = isStand ? 0 : Math.round((netPayment * (gstPct / 100)) * 100) / 100;
+    const totalNet = isStand ? 0 : Math.round((netPayment + gstAmt) * 100) / 100;
+
+    const acGstField = document.getElementById('ac_gst_amount');
+    if (acGstField) acGstField.value = (acAmt + gstAmt).toFixed(2);
+
+    const sign = isStand ? '$ ' : '₹ ';
+    document.getElementById('disp_payment_amt').innerText = sign + payAmt.toLocaleString('en-IN', {minimumFractionDigits: 2});
+    document.getElementById('disp_brokerage_amt').innerText = (brokerAmt > 0 ? '- ' : '') + sign + brokerAmt.toLocaleString('en-IN', {minimumFractionDigits: 2});
+    const dispAcEl = document.getElementById('disp_ac_amt');
+    if (dispAcEl) dispAcEl.innerText = (acAmt > 0 ? '- ' : '') + sign + acAmt.toLocaleString('en-IN', {minimumFractionDigits: 2});
+    document.getElementById('disp_net_amount').innerText = isStand ? ('$ ' + netPayment.toFixed(2) + ' (Stand Rate)') : ('₹ ' + totalNet.toLocaleString('en-IN', {minimumFractionDigits: 2}));
 
     const sDate = document.getElementById('sale_date').value;
     const days = parseInt(document.getElementById('due_days').value) || 0;
@@ -378,7 +420,7 @@ function recalcRoughSale() {
     }
 }
 
-['weight', 'price_per_carat_inr', 'dollar_per_carat', 'dollar_rate', 'brokerage_percent', 'ac_gst_amount', 'sale_date', 'due_days'].forEach(id => {
+['weight', 'price_per_carat_inr', 'dollar_per_carat', 'dollar_rate', 'brokerage_percent', 'ac_percent', 'gst_percent', 'ac_gst_amount', 'sale_date', 'due_days'].forEach(id => {
     const el = document.getElementById(id);
     if (el) {
         el.addEventListener('input', recalcRoughSale);

@@ -375,6 +375,20 @@ $actionButtons = '
                     </div>
                 <?php endif; ?>
 
+                <?php if ((float)($sale['ac_amount'] ?? 0) > 0): ?>
+                    <div class="mb-2 font-mono">
+                        <small class="text-muted d-block">AC કપાત (A/C Deduction)</small>
+                        <strong class="text-danger">- <?= format_inr((float)$sale['ac_amount']) ?> <small class="text-muted">(<?= number_format((float)($sale['ac_percent'] ?? 0), 2) ?>%)</small></strong>
+                    </div>
+                <?php endif; ?>
+
+                <?php if ((float)($sale['gst_amount'] ?? 0) > 0): ?>
+                    <div class="mb-2 font-mono">
+                        <small class="text-muted d-block">GST (બેંક લેવડ-દેવડ)</small>
+                        <strong class="text-primary">+ <?= format_inr((float)$sale['gst_amount']) ?> <small class="text-muted">(<?= number_format((float)($sale['gst_percent'] ?? 0), 2) ?>%)</small></strong>
+                    </div>
+                <?php endif; ?>
+
                 <?php if (!empty($sale['broker_id']) && (float)$sale['brokerage_amount'] > 0): ?>
                     <hr class="my-2">
                     <div class="font-mono">

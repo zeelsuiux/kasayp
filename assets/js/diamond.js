@@ -207,6 +207,204 @@ document.addEventListener('DOMContentLoaded', function () {
             avgSizeDisp.innerText = avg + ' Ct/Pc';
         }
 
+        const isSaleForm = !!(
+            document.getElementById('roughSaleForm') ||
+            document.getElementById('editRoughSaleForm') ||
+            document.getElementById('polishSaleForm') ||
+            document.getElementById('editPolishSaleForm') ||
+            document.querySelector('form[data-module="sales"]')
+        );
+
+        if (isSaleForm) {
+            // ==========================================
+            // SALE FORMULAS (ROUGH SELL, POLISH SELL & GIA SELL)
+            // (Weight * Price) (USD, INR) = payment
+            // NET PAYMENT = payment - DALALI - AC
+            // Standing Dollar supported (USD mode with rate pending)
+            // When GST is entered: Bank Levad-Devad active
+            // ==========================================
+            const isStandDollar = (currencyMode === 'USD' && dpc > 0 && drate <= 0);
+            const paymentUsd = isStandDollar ? Math.round(wt * dpc * 100) / 100 : 0;
+            const paymentInr = !isStandDollar ? Math.round(wt * priceInr * 100) / 100 : 0;
+
+            if (paymentInput) {
+                paymentInput.value = isStandDollar ? paymentUsd.toFixed(2) : paymentInr.toFixed(2);
+            }
+
+            // 1. DALALI (Brokerage %)
+            const bpct = Math.max(0, parseFloat(brokeragePct?.value) || 0);
+            let bAmt = 0;
+            let bAmtUsd = 0;
+            if (isStandDollar) {
+                bAmtUsd = Math.round((paymentUsd * (bpct / 100)) * 100) / 100;
+            } else {
+                bAmt = Math.round((paymentInr * (bpct / 100)) * 100) / 100;
+            }
+            if (brokerageAmt) {
+                brokerageAmt.value = (isStandDollar ? bAmtUsd : bAmt).toFixed(2);
+            }
+
+            // 2. AC % (A/C Deduction Less)
+            const acPct = Math.max(0, parseFloat(acPercentInput?.value) || 0);
+            let acAmt = 0;
+            let acAmtUsd = 0;
+            if (isStandDollar) {
+                acAmtUsd = Math.round((paymentUsd * (acPct / 100)) * 100) / 100;
+            } else {
+                acAmt = Math.round((paymentInr * (acPct / 100)) * 100) / 100;
+            }
+            const acAmountHidden = document.getElementById('ac_amount');
+            if (acAmountHidden) {
+                acAmountHidden.value = (isStandDollar ? acAmtUsd : acAmt).toFixed(2);
+            }
+
+            // 3. NET PAYMENT = payment - DALALI - AC
+            let netPaymentInr = 0;
+            let netPaymentUsd = 0;
+            if (isStandDollar) {
+                netPaymentUsd = Math.max(0, Math.round((paymentUsd - bAmtUsd - acAmtUsd) * 100) / 100);
+            } else {
+                netPaymentInr = Math.max(0, Math.round((paymentInr - bAmt - acAmt) * 100) / 100);
+            }
+
+            // 4. GST % (Tax / Bank transaction)
+            const gstPct = Math.max(0, parseFloat(gstPercentInput?.value) || 0);
+            let gstAmt = 0;
+            if (gstPercentInput && !isStandDollar) {
+                gstAmt = Math.round((netPaymentInr * (gstPct / 100)) * 100) / 100;
+                if (gstAmountInput) gstAmountInput.value = gstAmt.toFixed(2);
+            } else if (gstAmountInput && !isStandDollar) {
+                gstAmt = Math.max(0, Math.round((parseFloat(gstAmountInput.value) || 0) * 100) / 100);
+            }
+
+            if (acGstInput) {
+                acGstInput.value = (Math.round((acAmt + gstAmt) * 100) / 100).toFixed(2);
+            }
+
+            // Total Bank Receivable (Net Payment + GST)
+            const totalReceivableInr = Math.round((netPaymentInr + gstAmt) * 100) / 100;
+
+            if (netPaymentInput) {
+                netPaymentInput.value = (isStandDollar ? 0 : totalReceivableInr).toFixed(2);
+            }
+
+            // Auto Due Date Calculation
+            if (purchaseDateInput && dueDaysInput && dueDateInput && purchaseDateInput.value && !dueDateInput.value) {
+                syncDueDateFromDays();
+            }
+
+            // Live Commercial Terminal Updates for Sales
+            const fmtINR = (val) => '₹ ' + Math.round(Number(val) || 0).toLocaleString('en-IN', { maximumFractionDigits: 0 });
+            const fmtUSD = (val) => '$ ' + Number(val || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+            const dispWeightVal = document.getElementById('display_weight_val');
+            if (dispWeightVal) dispWeightVal.innerText = wt > 0 ? wt.toFixed(3) + ' Ct' : '0.00 Ct';
+
+            const dispPriceVal = document.getElementById('display_price_val');
+            if (dispPriceVal) {
+                dispPriceVal.innerText = isStandDollar ? fmtUSD(dpc) + ' (Stand Rate)' : fmtINR(priceInr);
+            }
+
+            // Raw Payment
+            const dispRaw = document.getElementById('display_raw_amount');
+            if (dispRaw) {
+                dispRaw.innerText = isStandDollar ? fmtUSD(paymentUsd) : fmtINR(paymentInr);
+            }
+
+            // - Dalali (Brokerage)
+            const dispBrok = document.getElementById('display_brokerage_amount');
+            if (dispBrok) {
+                if (isStandDollar) {
+                    dispBrok.innerText = (bAmtUsd > 0 ? '- ' : '') + fmtUSD(bAmtUsd);
+                } else {
+                    dispBrok.innerText = (bAmt > 0 ? '- ' : '') + fmtINR(bAmt);
+                }
+            }
+            const dispBrokPct = document.getElementById('display_brokerage_pct');
+            if (dispBrokPct) dispBrokPct.innerText = bpct.toFixed(2) + '%';
+
+            // - AC Less
+            const dispAc = document.getElementById('display_ac_amount');
+            if (dispAc) {
+                if (isStandDollar) {
+                    dispAc.innerText = (acAmtUsd > 0 ? '- ' : '') + fmtUSD(acAmtUsd);
+                } else {
+                    dispAc.innerText = (acAmt > 0 ? '- ' : '') + fmtINR(acAmt);
+                }
+            }
+            const dispAcPct = document.getElementById('display_ac_pct');
+            if (dispAcPct) dispAcPct.innerText = acPct.toFixed(2) + '%';
+
+            // Net Payment display
+            const dispNetSales = document.getElementById('display_net_sales');
+            if (dispNetSales) {
+                dispNetSales.innerText = isStandDollar ? fmtUSD(netPaymentUsd) : fmtINR(netPaymentInr);
+            }
+
+            // + GST
+            const dispGst = document.getElementById('display_gst_amount');
+            if (dispGst) {
+                dispGst.innerText = (gstAmt > 0 ? '+ ' : '') + fmtINR(gstAmt);
+            }
+            const dispGstPct = document.getElementById('display_gst_pct');
+            if (dispGstPct) dispGstPct.innerText = gstPct.toFixed(2) + '%';
+
+            // Total NET RECEIVABLE
+            const dispNet = document.getElementById('display_net_payment');
+            if (dispNet) {
+                if (isStandDollar) {
+                    dispNet.innerText = fmtUSD(netPaymentUsd) + ' (Stand Rate)';
+                } else if (gstAmt > 0) {
+                    dispNet.innerText = fmtINR(totalReceivableInr);
+                } else {
+                    dispNet.innerText = fmtINR(netPaymentInr);
+                }
+            }
+
+            const stickyNet = document.getElementById('sticky_net_display');
+            if (stickyNet) {
+                stickyNet.innerText = isStandDollar ? fmtUSD(netPaymentUsd) : fmtINR(totalReceivableInr);
+            }
+
+            const dispPerCt = document.getElementById('display_effective_cost');
+            if (dispPerCt) {
+                if (isStandDollar) {
+                    const effUsd = wt > 0 ? (netPaymentUsd / wt) : dpc;
+                    dispPerCt.innerText = fmtUSD(effUsd) + ' / ct (Stand Rate)';
+                } else {
+                    const eff = wt > 0 ? (netPaymentInr / wt) : priceInr;
+                    dispPerCt.innerText = fmtINR(eff) + ' / ct';
+                }
+            }
+
+            // Bank Account Badge & Help text update when GST is entered
+            const bankBadge = document.getElementById('bank_badge');
+            const bankHelp = document.getElementById('bank_help_text');
+            if (bankBadge) {
+                if (gstPct > 0 || gstAmt > 0) {
+                    bankBadge.className = 'badge bg-success text-white border border-success';
+                    bankBadge.innerText = '✓ GST સોદો: બેંક લેવડ-દેવડ જરૂરી';
+                    if (bankHelp) {
+                        bankHelp.innerHTML = '<span class="text-success fw-bold">✓ આ સોદામાં GST લાગુ થયેલ હોવાથી પેમેન્ટ બેંક ખાતા મારફત લેવડ-દેવડમાં બતાવવામાં આવશે.</span>';
+                    }
+                } else {
+                    bankBadge.className = 'badge bg-secondary-subtle text-secondary border';
+                    bankBadge.innerText = 'બેંક / રોકડ લેવડ-દેવડ (Optional)';
+                    if (bankHelp) {
+                        bankHelp.innerText = 'બેંક મારફત લેવડ-દેવડ નોંધવા ખાતું પસંદ કરવું.';
+                    }
+                }
+            }
+
+            // If status is paid, auto-fill paid/received amount
+            const pStatusEl = document.querySelector('[name="payment_status"]');
+            const pPaidInput = document.querySelector('[name="received_amount"]');
+            if (pStatusEl && pStatusEl.value === 'paid' && pPaidInput && (!pPaidInput.dataset.touched || parseFloat(pPaidInput.value) <= 0)) {
+                pPaidInput.value = (isStandDollar ? netPaymentUsd : totalReceivableInr).toFixed(2);
+            }
+            return;
+        }
+
         const payment = Math.round(wt * priceInr * 100) / 100;
         if (paymentInput) paymentInput.value = payment.toFixed(2);
 

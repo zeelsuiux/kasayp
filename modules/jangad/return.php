@@ -345,7 +345,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 throw new \RuntimeException('કૃપા કરીને ઓછામાં ઓછા એક આઇટમમાં વેચાણ અથવા કાપન સ્ટોકમાં પરત નંગ/વજન દાખલ કરો.');
             }
 
-            $totalBatchNetAmt    = round($totalBaseSaleAmt + $batchAcGstAmt, 2);
+            $totalBatchBrokerage = round($totalBaseSaleAmt * ($brokeragePct / 100), 2);
+            $totalBatchNetAmt    = round($totalBaseSaleAmt - $totalBatchBrokerage + $batchAcGstAmt, 2);
             $targetTotalReceived = ($payStatusInput === 'paid') ? $totalBatchNetAmt : min($rawReceivedAmt, $totalBatchNetAmt);
 
             $allocGst = 0.00;
@@ -393,8 +394,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     }
                     $allocGst = round($allocGst + $rowGst, 2);
 
-                    $rowNetAmt    = round($rowPayAmt + $rowGst, 2);
                     $rowBrokerage = round($rowPayAmt * ($brokeragePct / 100), 2);
+                    $rowNetAmt    = round($rowPayAmt - $rowBrokerage + $rowGst, 2);
 
                     if ($payStatusInput === 'paid') {
                         $rowRec = $rowNetAmt;

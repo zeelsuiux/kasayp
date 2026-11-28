@@ -3061,6 +3061,57 @@ function ensure_boil_reassort_columns(): void {
 }
 
 /**
+ * Ensure rough_sales and polish_sales have first-class commercial & banking columns
+ */
+function ensure_sales_schema_columns(): void {
+    static $done = false;
+    if ($done) return;
+    $done = true;
+
+    $pdo = getDbConnection();
+    $checks = [
+        ['rough_sales', 'ac_percent', 'DECIMAL(5,2) NOT NULL DEFAULT 0.00'],
+        ['rough_sales', 'ac_amount', 'DECIMAL(15,2) NOT NULL DEFAULT 0.00'],
+        ['rough_sales', 'gst_percent', 'DECIMAL(5,2) NOT NULL DEFAULT 0.00'],
+        ['rough_sales', 'gst_amount', 'DECIMAL(15,2) NOT NULL DEFAULT 0.00'],
+        ['rough_sales', 'bank_account_id', 'INT(11) DEFAULT NULL'],
+        ['polish_sales', 'ac_percent', 'DECIMAL(5,2) NOT NULL DEFAULT 0.00'],
+        ['polish_sales', 'ac_amount', 'DECIMAL(15,2) NOT NULL DEFAULT 0.00'],
+        ['polish_sales', 'gst_percent', 'DECIMAL(5,2) NOT NULL DEFAULT 0.00'],
+        ['polish_sales', 'gst_amount', 'DECIMAL(15,2) NOT NULL DEFAULT 0.00'],
+        ['polish_sales', 'bank_account_id', 'INT(11) DEFAULT NULL'],
+    ];
+
+    foreach ($checks as [$tbl, $col, $def]) {
+        try {
+            $cols = [];
+            try {
+                $q = $pdo->query("PRAGMA table_info(`{$tbl}`)");
+                if ($q) {
+                    $cols = array_column($q->fetchAll(PDO::FETCH_ASSOC), 'name');
+                }
+            } catch (\Throwable $e) {}
+
+            if (empty($cols)) {
+                try {
+                    $q = $pdo->query("SHOW COLUMNS FROM `{$tbl}`");
+                    if ($q) {
+                        $cols = array_column($q->fetchAll(PDO::FETCH_ASSOC), 'Field');
+                    }
+                } catch (\Throwable $e) {}
+            }
+
+            if (!in_array($col, $cols)) {
+                $pdo->exec("ALTER TABLE `{$tbl}` ADD COLUMN `{$col}` {$def}");
+            }
+        } catch (\Throwable $e) {
+            // Safe fallback
+        }
+    }
+}
+ensure_sales_schema_columns();
+
+/**
  * Generate next unique Re-Assort Lot Number (e.g. LOT-2026-0001).
  */
 function generate_next_reassort_lot_no(): string {

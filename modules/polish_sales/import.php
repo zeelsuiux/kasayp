@@ -564,14 +564,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         invoice_no, sale_date, payment_currency, party_id, broker_id,
                         color_tag, product_tag, polish_stock_id, pcs, weight,
                         dollar_per_carat, dollar_rate, price_per_carat_inr, payment_amount,
-                        brokerage_percent, brokerage_amount, ac_percent, gst_percent, gst_amount,
+                        brokerage_percent, brokerage_amount, ac_percent, ac_amount, gst_percent, gst_amount,
                         ac_gst_amount, net_amount, due_days, due_date, payment_status,
                         received_amount, received_date, notes, created_by
                     ) VALUES (
                         ?, ?, ?, ?, ?,
                         ?, ?, ?, ?, ?,
                         ?, ?, ?, ?,
-                        ?, ?, ?, ?, ?,
+                        ?, ?, ?, ?, ?, ?,
                         ?, ?, ?, ?, ?,
                         ?, ?, ?, ?
                     )
@@ -695,13 +695,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $brokerageAmount = (float)($s['brokerage_amount'] ?? round($paymentAmount * ($brokeragePercent / 100), 2));
                     $acPercent = (float)$s['ac_percent'];
                     $acAmount = (float)($s['ac_amount'] ?? round($paymentAmount * ($acPercent / 100), 2));
+                    // Formula: (Weight * Price) = payment - DALALI - AC = NET PAYMENT
+                    $netBeforeGst = round($paymentAmount - $brokerageAmount - $acAmount, 2);
                     $gstPercent = (float)$s['gst_percent'];
-                    $gstAmount = (float)($s['gst_amount'] ?? round($paymentAmount * ($gstPercent / 100), 2));
+                    $gstAmount = (float)($s['gst_amount'] ?? round($netBeforeGst * ($gstPercent / 100), 2));
                     $acGstCombined = round($acAmount + $gstAmount, 2);
 
                     $netAmount = (float)$s['net_amount'];
                     if ($netAmount <= 0) {
-                        $netAmount = round($paymentAmount + $acGstCombined, 2);
+                        $netAmount = round($netBeforeGst + $gstAmount, 2);
                     }
 
                     $sDueDays = isset($s['due_days']) && is_numeric($s['due_days']) ? (int)$s['due_days'] : $defaultDueDays;
@@ -719,7 +721,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         $sellNo, $saleDate, $paymentCurrency, $partyId, $brokerId,
                         $colorTagVal, $productTagVal, $stockId, $pcs, $weight,
                         $dollarPerCarat, $dollarRate, $pricePerCtInr, $paymentAmount,
-                        $brokeragePercent, $brokerageAmount, $acPercent, $gstPercent, $gstAmount,
+                        $brokeragePercent, $brokerageAmount, $acPercent, $acAmount, $gstPercent, $gstAmount,
                         $acGstCombined, $netAmount, $sDueDays, $sDueDate, $sStatus,
                         $sReceivedAmount, $sPaidDate, $details, $user['id']
                     ]);

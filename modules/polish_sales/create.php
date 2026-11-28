@@ -131,15 +131,28 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $paymentAmt   = round($weight * $pricePerCt, 2);
     $brokeragePct = (float)($_POST['brokerage_percent'] ?? 0.00);
     $brokerageAmt = round($paymentAmt * ($brokeragePct / 100), 2);
-    $acGstAmt     = (float)($_POST['ac_gst_amount'] ?? 0.00);
-    $netAmt       = round($paymentAmt + $acGstAmt, 2);
+    $acPct        = (float)($_POST['ac_percent'] ?? 0.00);
+    $acAmt        = !empty($_POST['ac_amount']) ? (float)$_POST['ac_amount'] : round($paymentAmt * ($acPct / 100), 2);
+
+    // Formula: (Weight * Price) = payment - DALALI - AC = NET PAYMENT
+    $netPayment   = round($paymentAmt - $brokerageAmt - $acAmt, 2);
+    if ($paymentCurrency === 'USD' && ($dollarRate === null || $dollarRate <= 0)) {
+        // Stand Dollar deal
+        $netPayment = 0.00;
+    }
+
+    $gstPct       = (float)($_POST['gst_percent'] ?? 0.00);
+    $gstAmt       = !empty($_POST['gst_amount']) ? (float)$_POST['gst_amount'] : round($netPayment * ($gstPct / 100), 2);
+    $acGstAmt     = round($acAmt + $gstAmt, 2);
+    $totalReceivable = round($netPayment + $gstAmt, 2);
+    $netAmt       = $totalReceivable;
 
     $dueDays      = (int)($_POST['due_days'] ?? 50);
     $dueDate      = date('Y-m-d', strtotime($saleDate . " +$dueDays days"));
     $status       = $_POST['payment_status'] ?? 'pending';
-    $receivedAmt  = ($status === 'paid') ? $netAmt : (float)($_POST['received_amount'] ?? 0.00);
-    $receivedDate = !empty($_POST['received_date']) ? $_POST['received_date'] : null;
     $bankAccId    = !empty($_POST['bank_account_id']) ? (int)$_POST['bank_account_id'] : null;
+    $receivedAmt  = ($status === 'paid') ? $netAmt : (float)($_POST['received_amount'] ?? 0.00);
+    $receivedDate = !empty($_POST['received_date']) ? $_POST['received_date'] : ($status === 'paid' ? date('Y-m-d') : null);
 
     if ($receivedAmt >= $netAmt && $netAmt > 0) {
         $status = 'paid';
@@ -204,28 +217,28 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $stmt = $pdo->prepare("INSERT INTO polish_sales (
                 invoice_no, sale_date, payment_currency, party_id, broker_id, polish_stock_id, jangad_id, jangad_item_id, pcs, weight,
                 dollar_per_carat, dollar_rate, price_per_carat_inr, payment_amount, brokerage_percent, brokerage_amount,
-                ac_gst_amount, net_amount, due_days, due_date, payment_status,
-                received_amount, received_date, notes, created_by
+                ac_percent, ac_amount, gst_percent, gst_amount, ac_gst_amount, net_amount, due_days, due_date, payment_status,
+                received_amount, received_date, bank_account_id, notes, created_by
             ) VALUES (
                 ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
                 ?, ?, ?, ?, ?, ?,
-                ?, ?, ?, ?, ?,
-                ?, ?, ?, ?
+                ?, ?, ?, ?, ?, ?, ?, ?, ?,
+                ?, ?, ?, ?, ?
             )");
 
             $stmt->execute([
                 $invoiceNo, $saleDate, $paymentCurrency, $partyId, $brokerId, $targetStockId, ($postJangadId > 0 ? $postJangadId : null), ($postJangadItemId > 0 ? $postJangadItemId : null), $pcs, $weight,
                 $dollarPerCarat, $dollarRate, $pricePerCt, $paymentAmt, $brokeragePct, $brokerageAmt,
-                $acGstAmt, $netAmt, $dueDays, $dueDate, $status,
-                $receivedAmt, $receivedDate, $notes, $user['id']
+                $acPct, $acAmt, $gstPct, $gstAmt, $acGstAmt, $netAmt, $dueDays, $dueDate, $status,
+                $receivedAmt, $receivedDate, $bankAccId, $notes, $user['id']
             ]);
             $saleId = (int)$pdo->lastInsertId();
 
-            // Record received payment deposit into bank account
+            // Record received payment deposit into bank account (bank thi levad devad)
             if ($bankAccId && $receivedAmt > 0) {
                 record_account_transaction(
                     $bankAccId, 'credit', $receivedAmt, 'polish_sale', $saleId,
-                    $invoiceNo, $receivedDate ?? $saleDate, "Polish diamond sale collection on $invoiceNo from Party #$partyId", $user['id']
+                    $invoiceNo, $receivedDate ?? $saleDate, "Polish diamond sale collection on $invoiceNo from Party #$partyId" . ($gstAmt > 0 ? " (GST: ₹" . format_inr($gstAmt) . ")" : ""), $user['id']
                 );
             }
 
@@ -379,6 +392,9 @@ require_once __DIR__ . '/../../includes/header.php';
     <!-- Hidden calculation carriers for database submission -->
     <input type="hidden" name="payment_amount" id="payment_amount" value="0.00">
     <input type="hidden" name="brokerage_amount" id="brokerage_amount" value="0.00">
+    <input type="hidden" name="ac_amount" id="ac_amount" value="0.00">
+    <input type="hidden" name="gst_amount" id="gst_amount" value="0.00">
+    <input type="hidden" name="ac_gst_amount" id="ac_gst_amount" value="0.00">
     <input type="hidden" name="net_amount" id="net_payment" value="0.00">
 
     <div class="row g-3">
@@ -560,22 +576,69 @@ require_once __DIR__ . '/../../includes/header.php';
                         <div id="usd_conversion_preview" class="alert alert-soft-info py-2 px-3 small mt-2 mb-0 border" style="display:none;"></div>
                     </div>
 
-                    <!-- Brokerage & Taxes -->
-                    <div class="form-subhead">દલાલી અને ખર્ચ (Brokerage & Additional Taxes)</div>
-                    <div class="row g-3">
-                        <div class="col-md-6">
-                            <label class="form-label small fw-bold text-muted">દલાલી (Brokerage %)</label>
+                    <!-- Brokerage, AC Deduction & GST (Formula: Net = Payment - Dalali - AC) -->
+                    <div class="form-subhead d-flex justify-content-between align-items-center">
+                        <span>દલાલી, AC કપાત અને GST (Commercials & Taxes)</span>
+                        <span class="badge bg-light text-muted border font-mono">Net = Payment - Dalali - AC</span>
+                    </div>
+                    <div class="row g-3 mb-3">
+                        <div class="col-md-4">
+                            <label class="form-label small fw-bold text-muted">દલાલી (DALALI %)</label>
                             <div class="input-group">
-                                <input type="number" step="0.01" name="brokerage_percent" id="brokerage_percent" class="form-control font-mono" value="0.50">
+                                <input type="number" step="0.01" name="brokerage_percent" id="brokerage_percent" class="form-control font-mono" value="0.50" min="0">
                                 <span class="input-group-text">%</span>
                             </div>
+                            <small class="text-muted d-block mt-1">વેચાણ પેમેન્ટમાંથી કપાશે (-)</small>
                         </div>
-                        <div class="col-md-6">
-                            <label class="form-label small fw-bold text-muted">AC / GST ખર્ચ (INR)</label>
+                        <div class="col-md-4">
+                            <label class="form-label small fw-bold text-muted">A/C કપાત (AC %)</label>
                             <div class="input-group">
-                                <span class="input-group-text">₹</span>
-                                <input type="number" step="0.01" name="ac_gst_amount" id="ac_gst_amount" class="form-control font-mono" value="0.00">
+                                <input type="number" step="0.01" name="ac_percent" id="ac_percent" class="form-control font-mono" value="0.00" min="0">
+                                <span class="input-group-text">%</span>
                             </div>
+                            <small class="text-muted d-block mt-1">વેચાણ પેમેન્ટમાંથી કપાશે (-)</small>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small fw-bold text-muted">GST % (Tax)</label>
+                            <div class="input-group">
+                                <input type="number" step="0.01" name="gst_percent" id="gst_percent" class="form-control font-mono" value="0.00" min="0">
+                                <span class="input-group-text">%</span>
+                            </div>
+                            <small class="text-muted d-block mt-1">GST નાખતાં બેંક લેવડ-દેવડ સક્રિય થશે (+)</small>
+                        </div>
+                    </div>
+
+                    <!-- Bank Account & Transaction (Gst nakhie tyare bank thi levad devad ma batavvu) -->
+                    <div class="p-3 bg-light rounded-3 border mb-2" id="sale_bank_box">
+                        <div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-1">
+                            <label class="form-label small fw-bold text-primary mb-0 d-flex align-items-center gap-1.5">
+                                <?= svg_icon('building-columns') ?>
+                                <span>બેંક ખાતું & લેવડ-દેવડ (Bank Account & Settlement)</span>
+                            </label>
+                            <span id="bank_badge" class="badge bg-secondary-subtle text-secondary border">બેંક / રોકડ લેવડ-દેવડ (Optional)</span>
+                        </div>
+                        <div class="row g-2">
+                            <div class="col-md-7">
+                                <select name="bank_account_id" id="bank_account_id" class="form-select fw-semibold">
+                                    <option value="">-- બેંક/રોકડ ખાતું પસંદ કરો (Bank Account) --</option>
+                                    <?php foreach ($bankAccounts as $acc): ?>
+                                        <?php $accCurr = $acc['currency'] ?? 'INR'; ?>
+                                        <option value="<?= $acc['id'] ?>" data-currency="<?= $accCurr ?>" data-balance="<?= (float)$acc['current_balance'] ?>">
+                                            <?= e($acc['account_name']) ?> (<?= $accCurr ?> - Bal: <?= ($accCurr === 'USD' ? '$ ' . number_format((float)$acc['current_balance'], 2) : format_inr($acc['current_balance'])) ?>)
+                                        </option>
+                                    <?php endforeach; ?>
+                                </select>
+                            </div>
+                            <div class="col-md-5">
+                                <select name="payment_status" id="payment_status" class="form-select fw-semibold">
+                                    <option value="pending" selected>બાકી (Pending - Schedule)</option>
+                                    <option value="paid">ચૂકતે (Paid - તુરંત જમા)</option>
+                                    <option value="partial">અંશતઃ (Partial)</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div class="form-text text-muted mt-1 small" id="bank_help_text">
+                            GST બિલ અથવા બેંક મારફત લેવડ-દેવડ નોંધવા ખાતું પસંદ કરવું. રકમ તુરંત બેંક લેવડ-દેવડ રોજમેળમાં નોંધાશે.
                         </div>
                     </div>
                 </div>
@@ -684,15 +747,23 @@ require_once __DIR__ . '/../../includes/header.php';
                     </div>
                     <div class="erp-terminal-body">
                         <div class="erp-terminal-row">
-                            <span>કાચી રકમ (Raw Diamond Value):</span>
+                            <span>કાચી રકમ (Raw Payment):</span>
                             <strong id="display_raw_amount">₹ 0.00</strong>
                         </div>
-                        <div class="erp-terminal-row">
-                            <span>+ દલાલી રકમ (Brokerage):</span>
+                        <div class="erp-terminal-row text-danger">
+                            <span>- દલાલી રકમ (DALALI):</span>
                             <strong id="display_brokerage_amount">₹ 0.00</strong>
                         </div>
-                        <div class="erp-terminal-row">
-                            <span>+ AC / GST ખર્ચ:</span>
+                        <div class="erp-terminal-row text-danger">
+                            <span>- AC કપાત (AC Less):</span>
+                            <strong id="display_ac_amount">₹ 0.00</strong>
+                        </div>
+                        <div class="erp-terminal-row text-primary fw-bold border-top pt-1 mt-1">
+                            <span>= નેટ વેચાણ (NET PAYMENT):</span>
+                            <strong id="display_net_sales">₹ 0.00</strong>
+                        </div>
+                        <div class="erp-terminal-row text-success">
+                            <span>+ GST રકમ (જો લાગુ હોય):</span>
                             <strong id="display_gst_amount">₹ 0.00</strong>
                         </div>
                         <div class="erp-terminal-divider"></div>
