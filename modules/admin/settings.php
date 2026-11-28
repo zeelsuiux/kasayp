@@ -15,16 +15,51 @@ require_once __DIR__ . '/../../includes/helpers.php';
 require_login();
 $user = current_user();
 
-$activeTab = $_GET['tab'] ?? 'part_names';
+$roughTabs = ['part_names', 'processing_stages', 'tags', 'process_tags', 'rough_colors'];
+$polishGiaTabs = ['polish_gia', 'gia_colors', 'polish_colors', 'parcel_clarities'];
+$storageTabs = ['safes', 'dabbas', 'destinations'];
+$generalTabs = ['general', 'language'];
+
+$requestedGroup = $_GET['group'] ?? '';
+$activeTab = $_GET['tab'] ?? '';
+
+if ($requestedGroup === 'rough' && empty($activeTab)) {
+    $activeTab = 'part_names';
+} elseif ($requestedGroup === 'polish_gia' && empty($activeTab)) {
+    $activeTab = 'polish_gia';
+} elseif ($requestedGroup === 'storage' && empty($activeTab)) {
+    $activeTab = 'safes';
+} elseif ($requestedGroup === 'general' && empty($activeTab)) {
+    $activeTab = 'general';
+}
+
+if (empty($activeTab)) {
+    $activeTab = ($requestedGroup === 'all') ? 'part_names' : 'part_names';
+}
+
+if ($activeTab === 'part_types') {
+    $activeTab = 'part_names';
+}
+
+// Determine active group
+if ($requestedGroup === 'all') {
+    $activeGroup = 'all';
+} elseif (in_array($activeTab, $roughTabs)) {
+    $activeGroup = 'rough';
+} elseif (in_array($activeTab, $polishGiaTabs)) {
+    $activeGroup = 'polish_gia';
+} elseif (in_array($activeTab, $storageTabs)) {
+    $activeGroup = 'storage';
+} else {
+    $activeGroup = 'general';
+}
+
 $isLanguageTab = $activeTab === 'language';
 if (!$isLanguageTab) {
     require_role(['admin']);
 }
 
 $pdo = getDbConnection();
-if ($activeTab === 'part_types') {
-    $activeTab = 'part_names';
-}
 
 // Process Actions
 if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
@@ -1243,6 +1278,7 @@ if (!$isLanguageTab) {
     $allTags = get_all_tags();
     $allProcessTags = get_all_process_tags();
     $parcelClarities = get_all_master_parcel_clarities();
+    $roughColorCount = (int)$pdo->query("SELECT COUNT(*) FROM master_color_tags WHERE category = 'rough' AND status = 'active'")->fetchColumn();
 
     $sRows = $pdo->query("SELECT setting_key, setting_value FROM system_settings")->fetchAll();
     foreach ($sRows as $sr) {
@@ -1250,7 +1286,7 @@ if (!$isLanguageTab) {
     }
 }
 
-$pageTitle = $isLanguageTab ? 'Language' : 'સિસ્ટમ સેટિંગ્સ & માસ્ટર મેનેજમેન્ટ';
+$pageTitle = $isLanguageTab ? 'Language' : (($activeGroup === 'rough') ? 'રફ સેટિંગ્સ (ROUGH SETTINGS)' : 'સિસ્ટમ સેટિંગ્સ & માસ્ટર મેનેજમેન્ટ');
 require_once __DIR__ . '/../../includes/header.php';
 ?>
 
@@ -1266,65 +1302,249 @@ require_once __DIR__ . '/../../includes/header.php';
     '
 ) ?>
 
-<!-- Clean Finora Pill Tabs -->
+<!-- Setting Categories & Navigation -->
 <?php if ($user['role'] === 'admin'): ?>
-<div class="nav-segmented-tabs mb-3 flex-wrap">
-    <a class="nav-segment-item <?= $activeTab === 'part_names' ? 'active' : '' ?>" href="?tab=part_names">
-        <?= svg_icon('puzzle-piece', '', 15) ?>
-        <span>Assort ભાગના નામ & ટેગ</span>
-    </a>
-    <a class="nav-segment-item <?= $activeTab === 'processing_stages' ? 'active' : '' ?>" href="?tab=processing_stages">
-        <?= svg_icon('stairs', '', 15) ?>
-        <span>પ્રોસેસિંગ સ્ટેજ</span>
-    </a>
-    <a class="nav-segment-item <?= $activeTab === 'destinations' ? 'active' : '' ?>" href="?tab=destinations">
-        <?= svg_icon('location-dot', '', 15) ?>
-        <span>Destination (ડેસ્ટિનેશન)</span>
-    </a>
-    <a class="nav-segment-item <?= $activeTab === 'safes' ? 'active' : '' ?>" href="?tab=safes">
-        <?= svg_icon('vault', '', 15) ?>
-        <span>Safe (સેફ / તિજોરી)</span>
-    </a>
-    <a class="nav-segment-item <?= $activeTab === 'dabbas' ? 'active' : '' ?>" href="?tab=dabbas">
-        <?= svg_icon('box-archive', '', 15) ?>
-        <span>Dabba (ડબ્બો / બોક્સ)</span>
-    </a>
-    <a class="nav-segment-item <?= $activeTab === 'tags' ? 'active' : '' ?>" href="?tab=tags">
-        <?= svg_icon('tag', '', 15) ?>
-        <span>Tags (Rough, Tops, Rejection)</span>
-    </a>
-    <a class="nav-segment-item <?= $activeTab === 'process_tags' ? 'active' : '' ?>" href="?tab=process_tags">
-        <?= svg_icon('bolt', '', 15) ?>
-        <span>Process Tags (Sell, Hold, Assort)</span>
-    </a>
-    <a class="nav-segment-item <?= $activeTab === 'general' ? 'active' : '' ?>" href="?tab=general">
-        <?= svg_icon('building', '', 15) ?>
-        <span>કંપની વિગત</span>
-    </a>
-    <a class="nav-segment-item <?= $activeTab === 'polish_gia' ? 'active' : '' ?>" href="?tab=polish_gia">
-        <?= svg_icon('gem', '', 15) ?>
-        <span>Polish GIA માસ્ટર</span>
-    </a>
-    <a class="nav-segment-item <?= $activeTab === 'rough_colors' ? 'active' : '' ?>" href="?tab=rough_colors">
-        <?= svg_icon('palette', '', 15) ?>
-        <span>રફ કલર માસ્ટર (Rough Colors)</span>
-    </a>
-    <a class="nav-segment-item <?= $activeTab === 'gia_colors' ? 'active' : '' ?>" href="?tab=gia_colors">
-        <?= svg_icon('gem', '', 15) ?>
-        <span>GIA કલર માસ્ટર (Tags & Desc)</span>
-    </a>
-    <a class="nav-segment-item <?= $activeTab === 'polish_colors' ? 'active' : '' ?>" href="?tab=polish_colors">
-        <?= svg_icon('sparkles', '', 15) ?>
-        <span>પોલિશ પાર્સલ કલર માસ્ટર</span>
-    </a>
-    <a class="nav-segment-item <?= $activeTab === 'parcel_clarities' ? 'active' : '' ?>" href="?tab=parcel_clarities">
-        <?= svg_icon('certificate', '', 15) ?>
-        <span>Polish Parcel Clarity (ક્લેરિટી)</span>
-    </a>
-    <a class="nav-segment-item <?= $activeTab === 'language' ? 'active' : '' ?>" href="?tab=language">
-        <span>Language / ભાષા</span>
-    </a>
+<!-- 1. Top Level Setting Category Bar -->
+<div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-3 bg-white p-2 rounded-3 border shadow-2xs">
+    <div class="nav-segmented-tabs flex-wrap gap-1">
+        <a class="nav-segment-item <?= $activeGroup === 'rough' ? 'active shadow-xs' : '' ?>" href="?group=rough&tab=part_names">
+            <?= svg_icon('shapes', '', 15) ?>
+            <span class="fw-bold">💎 ROUGH NA SETTING (રફ સેટિંગ્સ)</span>
+            <span class="badge <?= $activeGroup === 'rough' ? 'bg-white text-primary' : 'bg-primary-subtle text-primary' ?> rounded-pill font-mono ms-1">5 માસ્ટર</span>
+        </a>
+        <a class="nav-segment-item <?= $activeGroup === 'polish_gia' ? 'active shadow-xs' : '' ?>" href="?group=polish_gia&tab=polish_gia">
+            <?= svg_icon('gem', '', 15) ?>
+            <span>✨ પોલિશ & GIA સેટિંગ્સ</span>
+            <span class="badge <?= $activeGroup === 'polish_gia' ? 'bg-white text-primary' : 'bg-secondary-subtle text-secondary' ?> rounded-pill font-mono ms-1">4 માસ્ટર</span>
+        </a>
+        <a class="nav-segment-item <?= $activeGroup === 'storage' ? 'active shadow-xs' : '' ?>" href="?group=storage&tab=safes">
+            <?= svg_icon('vault', '', 15) ?>
+            <span>🏦 સેફ & સ્ટોરેજ</span>
+            <span class="badge <?= $activeGroup === 'storage' ? 'bg-white text-primary' : 'bg-secondary-subtle text-secondary' ?> rounded-pill font-mono ms-1">3 માસ્ટર</span>
+        </a>
+        <a class="nav-segment-item <?= $activeGroup === 'general' ? 'active shadow-xs' : '' ?>" href="?group=general&tab=general">
+            <?= svg_icon('building', '', 15) ?>
+            <span>⚙️ સામાન્ય & ભાષા</span>
+        </a>
+    </div>
+
+    <div>
+        <a href="?group=<?= $activeGroup === 'all' ? 'rough' : 'all' ?>" class="btn btn-xs <?= $activeGroup === 'all' ? 'btn-primary' : 'btn-outline-secondary' ?> d-flex align-items-center gap-1">
+            <?= svg_icon('list-check', '', 13) ?>
+            <span><?= $activeGroup === 'all' ? 'ગ્રુપ વ્યુ (Grouped View)' : 'તમામ ટેબ્સ (All Tabs)' ?></span>
+        </a>
+    </div>
 </div>
+
+<!-- 2. Sub-Category Tabs -->
+<?php if ($activeGroup === 'rough'): ?>
+<div class="card border-primary border-opacity-25 bg-primary-subtle bg-opacity-10 shadow-2xs mb-3 rounded-3 p-2.5">
+    <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-2 pb-2 border-bottom border-primary border-opacity-10">
+        <div class="d-flex align-items-center gap-2">
+            <span class="badge bg-primary text-white fs-6 px-2.5 py-1 rounded-pill d-inline-flex align-items-center gap-1.5 shadow-2xs">
+                <?= svg_icon('shapes', '', 14) ?>
+                <strong>ROUGH NA SETTING (રફના સેટિંગ્સ)</strong>
+            </span>
+            <span class="text-muted small d-none d-md-inline">રફ ખરીદી, એસોર્ટિંગ ભાગ, સ્ટેજીસ અને ટેગ્સ કંટ્રોલ</span>
+        </div>
+        <div class="d-flex gap-1 small text-muted font-mono">
+            <span>૫ મુખ્ય માસ્ટર મોડ્યુલ્સ</span>
+        </div>
+    </div>
+
+    <!-- 5 Specific Rough Setting Tabs -->
+    <div class="nav-segmented-tabs flex-wrap gap-1 bg-white p-1 rounded-2 border">
+        <a class="nav-segment-item <?= $activeTab === 'part_names' ? 'active' : '' ?>" href="?group=rough&tab=part_names">
+            <?= svg_icon('puzzle-piece', '', 14) ?>
+            <span class="fw-semibold">1. ASSORT BHAG NA NAME AND TAG</span>
+            <span class="badge <?= $activeTab === 'part_names' ? 'bg-primary text-white' : 'bg-light text-dark' ?> border rounded-pill ms-1 font-mono"><?= count($partNames) ?></span>
+        </a>
+        <a class="nav-segment-item <?= $activeTab === 'processing_stages' ? 'active' : '' ?>" href="?group=rough&tab=processing_stages">
+            <?= svg_icon('stairs', '', 14) ?>
+            <span class="fw-semibold">2. PROCESSING STAGE</span>
+            <span class="badge <?= $activeTab === 'processing_stages' ? 'bg-primary text-white' : 'bg-light text-dark' ?> border rounded-pill ms-1 font-mono"><?= count($processingStages) ?></span>
+        </a>
+        <a class="nav-segment-item <?= $activeTab === 'tags' ? 'active' : '' ?>" href="?group=rough&tab=tags">
+            <?= svg_icon('tag', '', 14) ?>
+            <span class="fw-semibold">3. Tags (Rough, Tops, Rejection)</span>
+            <span class="badge <?= $activeTab === 'tags' ? 'bg-primary text-white' : 'bg-light text-dark' ?> border rounded-pill ms-1 font-mono"><?= count($allTags) ?></span>
+        </a>
+        <a class="nav-segment-item <?= $activeTab === 'process_tags' ? 'active' : '' ?>" href="?group=rough&tab=process_tags">
+            <?= svg_icon('bolt', '', 14) ?>
+            <span class="fw-semibold">4. Process Tags (Sell, Hold, Assort)</span>
+            <span class="badge <?= $activeTab === 'process_tags' ? 'bg-primary text-white' : 'bg-light text-dark' ?> border rounded-pill ms-1 font-mono"><?= count($allProcessTags) ?></span>
+        </a>
+        <a class="nav-segment-item <?= $activeTab === 'rough_colors' ? 'active' : '' ?>" href="?group=rough&tab=rough_colors">
+            <?= svg_icon('palette', '', 14) ?>
+            <span class="fw-semibold">5. ROUGH COLOR MASTER</span>
+            <span class="badge <?= $activeTab === 'rough_colors' ? 'bg-primary text-white' : 'bg-light text-dark' ?> border rounded-pill ms-1 font-mono"><?= $roughColorCount ?></span>
+        </a>
+    </div>
+</div>
+
+<!-- 5 Interactive Quick-Cards for Rough Settings -->
+<div class="row g-2 mb-3">
+    <!-- 1. Assort Parts -->
+    <div class="col-6 col-md-4 col-xl">
+        <a href="?group=rough&tab=part_names" class="card text-decoration-none h-100 p-2.5 border rounded-3 transition-all <?= $activeTab === 'part_names' ? 'border-primary bg-primary bg-opacity-10 shadow-sm' : 'bg-white hover-shadow' ?>">
+            <div class="d-flex align-items-center justify-content-between mb-1">
+                <span class="badge <?= $activeTab === 'part_names' ? 'bg-primary text-white' : 'bg-primary-subtle text-primary' ?> rounded-circle p-1.5">
+                    <?= svg_icon('puzzle-piece', '', 14) ?>
+                </span>
+                <span class="fs-6 fw-bold font-mono text-dark"><?= count($partNames) ?></span>
+            </div>
+            <div class="fw-bold text-dark small text-truncate" title="Assort ભાગના નામ અને ટેગ">1. Assort ભાગ & ટેગ</div>
+            <small class="text-muted d-block text-truncate" style="font-size: 0.72rem;">FOR MFG, ROUGH OUT...</small>
+        </a>
+    </div>
+
+    <!-- 2. Processing Stages -->
+    <div class="col-6 col-md-4 col-xl">
+        <a href="?group=rough&tab=processing_stages" class="card text-decoration-none h-100 p-2.5 border rounded-3 transition-all <?= $activeTab === 'processing_stages' ? 'border-primary bg-primary bg-opacity-10 shadow-sm' : 'bg-white hover-shadow' ?>">
+            <div class="d-flex align-items-center justify-content-between mb-1">
+                <span class="badge <?= $activeTab === 'processing_stages' ? 'bg-primary text-white' : 'bg-primary-subtle text-primary' ?> rounded-circle p-1.5">
+                    <?= svg_icon('stairs', '', 14) ?>
+                </span>
+                <span class="fs-6 fw-bold font-mono text-dark"><?= count($processingStages) ?></span>
+            </div>
+            <div class="fw-bold text-dark small text-truncate" title="પ્રોસેસિંગ સ્ટેજ">2. પ્રોસેસિંગ સ્ટેજ</div>
+            <small class="text-muted d-block text-truncate" style="font-size: 0.72rem;">LOTING, Galaxy, LS, Sarin...</small>
+        </a>
+    </div>
+
+    <!-- 3. Tags (Rough, Tops, Rejection) -->
+    <div class="col-6 col-md-4 col-xl">
+        <a href="?group=rough&tab=tags" class="card text-decoration-none h-100 p-2.5 border rounded-3 transition-all <?= $activeTab === 'tags' ? 'border-primary bg-primary bg-opacity-10 shadow-sm' : 'bg-white hover-shadow' ?>">
+            <div class="d-flex align-items-center justify-content-between mb-1">
+                <span class="badge <?= $activeTab === 'tags' ? 'bg-primary text-white' : 'bg-primary-subtle text-primary' ?> rounded-circle p-1.5">
+                    <?= svg_icon('tag', '', 14) ?>
+                </span>
+                <span class="fs-6 fw-bold font-mono text-dark"><?= count($allTags) ?></span>
+            </div>
+            <div class="fw-bold text-dark small text-truncate" title="Tags (Rough, Tops, Rejection)">3. Tags (Rough, Tops...)</div>
+            <small class="text-muted d-block text-truncate" style="font-size: 0.72rem;">Rough, Tops, Rejection</small>
+        </a>
+    </div>
+
+    <!-- 4. Process Tags (Sell, Hold, Assort) -->
+    <div class="col-6 col-md-4 col-xl">
+        <a href="?group=rough&tab=process_tags" class="card text-decoration-none h-100 p-2.5 border rounded-3 transition-all <?= $activeTab === 'process_tags' ? 'border-primary bg-primary bg-opacity-10 shadow-sm' : 'bg-white hover-shadow' ?>">
+            <div class="d-flex align-items-center justify-content-between mb-1">
+                <span class="badge <?= $activeTab === 'process_tags' ? 'bg-primary text-white' : 'bg-primary-subtle text-primary' ?> rounded-circle p-1.5">
+                    <?= svg_icon('bolt', '', 14) ?>
+                </span>
+                <span class="fs-6 fw-bold font-mono text-dark"><?= count($allProcessTags) ?></span>
+            </div>
+            <div class="fw-bold text-dark small text-truncate" title="Process Tags (Sell, Hold, Assort)">4. Process Tags</div>
+            <small class="text-muted d-block text-truncate" style="font-size: 0.72rem;">Sell, Hold, Assort</small>
+        </a>
+    </div>
+
+    <!-- 5. Rough Color Master -->
+    <div class="col-6 col-md-4 col-xl">
+        <a href="?group=rough&tab=rough_colors" class="card text-decoration-none h-100 p-2.5 border rounded-3 transition-all <?= $activeTab === 'rough_colors' ? 'border-primary bg-primary bg-opacity-10 shadow-sm' : 'bg-white hover-shadow' ?>">
+            <div class="d-flex align-items-center justify-content-between mb-1">
+                <span class="badge <?= $activeTab === 'rough_colors' ? 'bg-primary text-white' : 'bg-primary-subtle text-primary' ?> rounded-circle p-1.5">
+                    <?= svg_icon('palette', '', 14) ?>
+                </span>
+                <span class="fs-6 fw-bold font-mono text-dark"><?= $roughColorCount ?></span>
+            </div>
+            <div class="fw-bold text-dark small text-truncate" title="રફ કલર માસ્ટર">5. Rough Color Master</div>
+            <small class="text-muted d-block text-truncate" style="font-size: 0.72rem;">White, LB, DB, Cape, Fancy...</small>
+        </a>
+    </div>
+</div>
+
+<?php elseif ($activeGroup === 'polish_gia'): ?>
+<div class="card border-0 bg-white shadow-2xs mb-3 rounded-3 p-2.5">
+    <div class="d-flex align-items-center gap-2 mb-2 pb-2 border-bottom">
+        <span class="badge bg-primary text-white fs-6 px-2.5 py-1 rounded-pill d-inline-flex align-items-center gap-1.5">
+            <?= svg_icon('gem', '', 14) ?>
+            <strong>પોલિશ & GIA સેટિંગ્સ</strong>
+        </span>
+    </div>
+    <div class="nav-segmented-tabs flex-wrap gap-1">
+        <a class="nav-segment-item <?= $activeTab === 'polish_gia' ? 'active' : '' ?>" href="?group=polish_gia&tab=polish_gia">
+            <?= svg_icon('gem', '', 14) ?>
+            <span>Polish GIA માસ્ટર</span>
+        </a>
+        <a class="nav-segment-item <?= $activeTab === 'gia_colors' ? 'active' : '' ?>" href="?group=polish_gia&tab=gia_colors">
+            <?= svg_icon('palette', '', 14) ?>
+            <span>GIA કલર માસ્ટર (Tags & Desc)</span>
+        </a>
+        <a class="nav-segment-item <?= $activeTab === 'polish_colors' ? 'active' : '' ?>" href="?group=polish_gia&tab=polish_colors">
+            <?= svg_icon('sparkles', '', 14) ?>
+            <span>પોલિશ પાર્સલ કલર માસ્ટર</span>
+        </a>
+        <a class="nav-segment-item <?= $activeTab === 'parcel_clarities' ? 'active' : '' ?>" href="?group=polish_gia&tab=parcel_clarities">
+            <?= svg_icon('certificate', '', 14) ?>
+            <span>Polish Parcel Clarity (ક્લેરિટી)</span>
+        </a>
+    </div>
+</div>
+
+<?php elseif ($activeGroup === 'storage'): ?>
+<div class="card border-0 bg-white shadow-2xs mb-3 rounded-3 p-2.5">
+    <div class="d-flex align-items-center gap-2 mb-2 pb-2 border-bottom">
+        <span class="badge bg-primary text-white fs-6 px-2.5 py-1 rounded-pill d-inline-flex align-items-center gap-1.5">
+            <?= svg_icon('vault', '', 14) ?>
+            <strong>સેફ & સ્ટોરેજ સેટિંગ્સ</strong>
+        </span>
+    </div>
+    <div class="nav-segmented-tabs flex-wrap gap-1">
+        <a class="nav-segment-item <?= $activeTab === 'safes' ? 'active' : '' ?>" href="?group=storage&tab=safes">
+            <?= svg_icon('vault', '', 14) ?>
+            <span>Safe (સેફ / તિજોરી)</span>
+        </a>
+        <a class="nav-segment-item <?= $activeTab === 'dabbas' ? 'active' : '' ?>" href="?group=storage&tab=dabbas">
+            <?= svg_icon('box-archive', '', 14) ?>
+            <span>Dabba (ડબ્બો / બોક્સ)</span>
+        </a>
+        <a class="nav-segment-item <?= $activeTab === 'destinations' ? 'active' : '' ?>" href="?group=storage&tab=destinations">
+            <?= svg_icon('location-dot', '', 14) ?>
+            <span>Destination (ડેસ્ટિનેશન)</span>
+        </a>
+    </div>
+</div>
+
+<?php elseif ($activeGroup === 'general'): ?>
+<div class="card border-0 bg-white shadow-2xs mb-3 rounded-3 p-2.5">
+    <div class="d-flex align-items-center gap-2 mb-2 pb-2 border-bottom">
+        <span class="badge bg-primary text-white fs-6 px-2.5 py-1 rounded-pill d-inline-flex align-items-center gap-1.5">
+            <?= svg_icon('building', '', 14) ?>
+            <strong>સામાન્ય & સિસ્ટમ સેટિંગ્સ</strong>
+        </span>
+    </div>
+    <div class="nav-segmented-tabs flex-wrap gap-1">
+        <a class="nav-segment-item <?= $activeTab === 'general' ? 'active' : '' ?>" href="?group=general&tab=general">
+            <?= svg_icon('building', '', 14) ?>
+            <span>કંપની વિગત</span>
+        </a>
+        <a class="nav-segment-item <?= $activeTab === 'language' ? 'active' : '' ?>" href="?group=general&tab=language">
+            <span>Language / ભાષા</span>
+        </a>
+    </div>
+</div>
+
+<?php else: /* all */ ?>
+<div class="nav-segmented-tabs mb-3 flex-wrap">
+    <a class="nav-segment-item <?= $activeTab === 'part_names' ? 'active' : '' ?>" href="?group=all&tab=part_names">Assort ભાગના નામ & ટેગ</a>
+    <a class="nav-segment-item <?= $activeTab === 'processing_stages' ? 'active' : '' ?>" href="?group=all&tab=processing_stages">પ્રોસેસિંગ સ્ટેજ</a>
+    <a class="nav-segment-item <?= $activeTab === 'tags' ? 'active' : '' ?>" href="?group=all&tab=tags">Tags (Rough, Tops, Rejection)</a>
+    <a class="nav-segment-item <?= $activeTab === 'process_tags' ? 'active' : '' ?>" href="?group=all&tab=process_tags">Process Tags (Sell, Hold, Assort)</a>
+    <a class="nav-segment-item <?= $activeTab === 'rough_colors' ? 'active' : '' ?>" href="?group=all&tab=rough_colors">રફ કલર માસ્ટર</a>
+    <a class="nav-segment-item <?= $activeTab === 'polish_gia' ? 'active' : '' ?>" href="?group=all&tab=polish_gia">Polish GIA</a>
+    <a class="nav-segment-item <?= $activeTab === 'gia_colors' ? 'active' : '' ?>" href="?group=all&tab=gia_colors">GIA Colors</a>
+    <a class="nav-segment-item <?= $activeTab === 'polish_colors' ? 'active' : '' ?>" href="?group=all&tab=polish_colors">Polish Colors</a>
+    <a class="nav-segment-item <?= $activeTab === 'parcel_clarities' ? 'active' : '' ?>" href="?group=all&tab=parcel_clarities">Parcel Clarity</a>
+    <a class="nav-segment-item <?= $activeTab === 'safes' ? 'active' : '' ?>" href="?group=all&tab=safes">Safes</a>
+    <a class="nav-segment-item <?= $activeTab === 'dabbas' ? 'active' : '' ?>" href="?group=all&tab=dabbas">Dabbas</a>
+    <a class="nav-segment-item <?= $activeTab === 'destinations' ? 'active' : '' ?>" href="?group=all&tab=destinations">Destinations</a>
+    <a class="nav-segment-item <?= $activeTab === 'general' ? 'active' : '' ?>" href="?group=all&tab=general">General</a>
+    <a class="nav-segment-item <?= $activeTab === 'language' ? 'active' : '' ?>" href="?group=all&tab=language">Language</a>
+</div>
+<?php endif; ?>
+
 <?php else: ?>
 <div class="nav-segmented-tabs mb-3 flex-wrap">
     <a class="nav-segment-item active" href="?tab=language"><span>Language / ભાષા</span></a>

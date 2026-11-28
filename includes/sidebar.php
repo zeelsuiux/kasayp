@@ -59,6 +59,12 @@ $isTeam      = (strpos($currentUri, '/modules/admin/users.php') !== false);
 $isBackup    = (strpos($currentUri, '/modules/admin/backup.php') !== false);
 $isSettings  = (strpos($currentUri, '/modules/admin/settings.php') !== false) || (strpos($currentUri, '/modules/admin/') !== false && !$isTeam && !$isBackup);
 
+$tabParam = $_GET['tab'] ?? '';
+$groupParam = $_GET['group'] ?? '';
+$roughSettingTabs = ['part_names', 'processing_stages', 'tags', 'process_tags', 'rough_colors'];
+$isRoughSettings = $isSettings && ($groupParam === 'rough' || in_array($tabParam, $roughSettingTabs) || (empty($tabParam) && $groupParam !== 'all' && empty($groupParam)));
+$isAllSettings = $isSettings && !$isRoughSettings;
+
 // Group Active Flags
 $isTradeActive   = ($isRoughTrade || $isPolishHub || $isPolishGia || $isPolishParcel || $isParty || $isBroker);
 $isMfgActive     = ($isAssort || $isKapan || $isJobwork || $isBoil || $isReassort || $isBarcode || $isOutsource);
@@ -300,11 +306,17 @@ $isSettingActive = ($isReports || $isTeam || $isSettings || $isBackup);
                     <?= svg_icon('users-gear', '', 15) ?>
                     <span>Team</span>
                 </a>
-                <a class="nav-link <?= $isSettings ? 'active' : '' ?>"
-                   href="<?= BASE_URL ?>/modules/admin/settings.php"
-                   data-title="Setting">
+                <a class="nav-link <?= $isRoughSettings ? 'active' : '' ?>"
+                   href="<?= BASE_URL ?>/modules/admin/settings.php?group=rough"
+                   data-title="Rough Settings">
+                    <?= svg_icon('shapes', '', 15) ?>
+                    <span>Rough Settings</span>
+                </a>
+                <a class="nav-link <?= $isAllSettings ? 'active' : '' ?>"
+                   href="<?= BASE_URL ?>/modules/admin/settings.php?group=all"
+                   data-title="All Settings">
                     <?= svg_icon('sliders', '', 15) ?>
-                    <span>Settings</span>
+                    <span>All Settings</span>
                 </a>
                 <a class="nav-link <?= $isBackup ? 'active' : '' ?>"
                    href="<?= BASE_URL ?>/modules/admin/backup.php"
