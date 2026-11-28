@@ -7,7 +7,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/../config/config.php';
-require_once __DIR__ . '/../config/database.php';
+require_once __DIR__ . '/../config/mongodb.php';
 
 function is_logged_in(): bool {
     if (!isset($_SESSION['user_id']) || empty($_SESSION['user_id'])) {
@@ -55,12 +55,18 @@ function current_user(): ?array {
     if (!is_logged_in()) {
         return null;
     }
+    $preferredLanguage = (string)($_SESSION['preferred_language'] ?? 'gu');
+    if (!in_array($preferredLanguage, ['en', 'hi', 'gu'], true)) {
+        $preferredLanguage = 'gu';
+    }
+
     return [
         'id'        => (int)($_SESSION['user_id'] ?? 0),
         'username'  => (string)($_SESSION['username'] ?? ''),
         'full_name' => (string)($_SESSION['full_name'] ?? ''),
         'email'     => (string)($_SESSION['email'] ?? ''),
-        'role'      => (string)($_SESSION['role'] ?? 'operator')
+        'role'      => (string)($_SESSION['role'] ?? 'operator'),
+        'preferred_language' => $preferredLanguage
     ];
 }
 
@@ -78,13 +84,30 @@ function require_role(array $allowedRoles): void {
 }
 
 function login_user(string $username, string $password): bool {
-    $pdo = getDbConnection();
-    
-    $stmt = $pdo->prepare("SELECT id, username, full_name, email, password_hash, role, status, must_change_password FROM users WHERE username = ? LIMIT 1");
-    $stmt->execute([trim($username)]);
-    $user = $stmt->fetch();
+    $user = null;
 
-    if ($user && $user['status'] === 'active' && password_verify($password, $user['password_hash'])) {
+    // 1. Primary: Lookup in MongoDB Atlas
+    try {
+        if (class_exists('MongoDB\Driver\Manager')) {
+            $user = mongo_find_one('users', ['username' => trim($username)]);
+        }
+    } catch (\Throwable $e) {
+        error_log('MongoDB user authentication query failed: ' . $e->getMessage());
+    }
+
+    // 2. Fallback: Lookup in local database if Mongo is temporarily unreachable
+    if (!$user) {
+        try {
+            $pdo = getDbConnection();
+            $stmt = $pdo->prepare("SELECT * FROM users WHERE username = ? LIMIT 1");
+            $stmt->execute([trim($username)]);
+            $user = $stmt->fetch(PDO::FETCH_ASSOC);
+        } catch (\Throwable $e) {
+            error_log('Local user authentication query failed: ' . $e->getMessage());
+        }
+    }
+
+    if ($user && ($user['status'] ?? '') === 'active' && password_verify($password, (string)$user['password_hash'])) {
         if (!headers_sent()) {
             session_regenerate_id(true);
         }
@@ -94,11 +117,22 @@ function login_user(string $username, string $password): bool {
         $_SESSION['full_name']            = $user['full_name'];
         $_SESSION['email']                = $user['email'];
         $_SESSION['role']                 = $user['role'];
+        $preferredLanguage = (string)($user['preferred_language'] ?? 'gu');
+        $_SESSION['preferred_language']   = in_array($preferredLanguage, ['en', 'hi', 'gu'], true) ? $preferredLanguage : 'gu';
         $_SESSION['must_change_password'] = (int)($user['must_change_password'] ?? 0);
         $_SESSION['last_activity']        = time();
 
-        $upd = $pdo->prepare("UPDATE users SET last_login = NOW() WHERE id = ?");
-        $upd->execute([$user['id']]);
+        try {
+            if (class_exists('MongoDB\Driver\Manager')) {
+                mongo_update_one(
+                    'users',
+                    ['id' => (int)$user['id']],
+                    ['$set' => ['last_login' => date('Y-m-d H:i:s')]]
+                );
+            }
+        } catch (\Throwable $e) {
+            // Safe fallback
+        }
 
         log_activity('User Login', 'Auth', (int)$user['id'], 'User ' . $user['username'] . ' successfully logged in');
         return true;
@@ -125,12 +159,19 @@ function logout_user(): void {
 
 function log_activity(string $action, string $module, ?int $recordId = null, ?string $details = null): void {
     try {
-        $pdo = getDbConnection();
         $userId = $_SESSION['user_id'] ?? null;
         $ip = $_SERVER['REMOTE_ADDR'] ?? '127.0.0.1';
 
-        $stmt = $pdo->prepare("INSERT INTO activity_logs (user_id, action, module, record_id, details, ip_address) VALUES (?, ?, ?, ?, ?, ?)");
-        $stmt->execute([$userId, $action, $module, $recordId, $details, $ip]);
+        mongo_insert_one('activity_logs', [
+            'id'         => mongo_next_id('activity_logs'),
+            'user_id'    => $userId ? (int)$userId : null,
+            'action'     => $action,
+            'module'     => $module,
+            'record_id'  => $recordId ? (int)$recordId : null,
+            'details'    => $details,
+            'ip_address' => $ip,
+            'created_at' => date('Y-m-d H:i:s')
+        ]);
     } catch (\Throwable $e) {
         error_log('Activity logging error: ' . $e->getMessage());
     }

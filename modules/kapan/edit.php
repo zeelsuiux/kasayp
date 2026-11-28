@@ -252,12 +252,16 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
             ]);
 
             // 5. Synchronize individual 1 PC diamond records (Zero duplicates guaranteed)
+            $editInitialStages = get_active_processing_stages();
+            $editInitialStage = !empty($editInitialStages)
+                ? (string)($editInitialStages[0]['stage_code'] ?? 'lot')
+                : 'lot';
             foreach ($oldKeys as $k => $oldPkt) {
                 if (!isset($newKeys[$k])) {
                     if ($oldPkt['rough_packet_type'] === 'assort_part') {
-                        $pdo->prepare("DELETE FROM packets WHERE kapan_id = ? AND assort_part_id = ? AND current_stage = 'galaxy' AND jangad_id IS NULL AND (polish_weight = 0 OR polish_weight IS NULL)")->execute([$kapanId, (int)$oldPkt['rough_packet_id']]);
+                        $pdo->prepare("DELETE FROM packets WHERE kapan_id = ? AND assort_part_id = ? AND current_stage = ? AND jangad_id IS NULL AND (polish_weight = 0 OR polish_weight IS NULL)")->execute([$kapanId, (int)$oldPkt['rough_packet_id'], $editInitialStage]);
                     } elseif ($oldPkt['rough_packet_type'] === 'rough_purchase') {
-                        $pdo->prepare("DELETE FROM packets WHERE kapan_id = ? AND rough_purchase_id = ? AND assort_part_id IS NULL AND current_stage = 'galaxy' AND jangad_id IS NULL AND (polish_weight = 0 OR polish_weight IS NULL)")->execute([$kapanId, (int)$oldPkt['rough_packet_id']]);
+                        $pdo->prepare("DELETE FROM packets WHERE kapan_id = ? AND rough_purchase_id = ? AND assort_part_id IS NULL AND current_stage = ? AND jangad_id IS NULL AND (polish_weight = 0 OR polish_weight IS NULL)")->execute([$kapanId, (int)$oldPkt['rough_packet_id'], $editInitialStage]);
                     }
                 }
             }
@@ -363,9 +367,9 @@ require_once __DIR__ . '/../../includes/header.php';
                             <thead class="table-light">
                                 <tr>
                                     <th>Kapan Name</th>
-                                    <th>Rough Number(s) (સમાવિષ્ટ પેકેટ્સ) *</th>
+                                    <th>Rough No.(s) (સમાવિષ્ટ પેકેટ્સ) *</th>
                                     <th class="text-center">Total Pcs</th>
-                                    <th class="text-end">Total Weight (Ct)</th>
+                                    <th class="text-end">Total Wt (Ct)</th>
                                     <th class="text-end">Rough Cost (₹)</th>
                                 </tr>
                             </thead>
@@ -423,7 +427,7 @@ require_once __DIR__ . '/../../includes/header.php';
                             <table class="table table-sm table-striped mb-0 align-middle">
                                 <thead class="table-light small">
                                     <tr>
-                                        <th>Rough Number</th>
+                                        <th>Rough No.</th>
                                         <th>પ્રકાર / સ્ત્રોત</th>
                                         <th class="text-center">નંગ (Pcs)</th>
                                         <th class="text-end">વજન (Ct)</th>
@@ -547,7 +551,7 @@ document.addEventListener('DOMContentLoaded', function() {
             const pkt = availableRoughPacketsData[k];
             if (pkt) {
                 totalPcs += pkt.pcs;
-                totalWeight += pkt.weight;
+                totalWeight += pkt.Wt;
                 roughCost += pkt.rough_cost;
 
                 const typeBadge = pkt.type === 'assort_part' 
@@ -559,7 +563,7 @@ document.addEventListener('DOMContentLoaded', function() {
                         <td class="font-mono fw-bold text-dark">${pkt.rough_number}</td>
                         <td>${typeBadge}</td>
                         <td class="text-center font-mono">${pkt.pcs}</td>
-                        <td class="text-end font-mono fw-bold text-primary">${pkt.weight.toFixed(3)}</td>
+                        <td class="text-end font-mono fw-bold text-primary">${pkt.Wt.toFixed(3)}</td>
                         <td class="text-end font-mono">₹ ${pkt.price_per_carat.toLocaleString('en-IN', {minimumFractionDigits: 2})}</td>
                         <td class="text-end font-mono fw-bold text-dark">₹ ${pkt.rough_cost.toLocaleString('en-IN', {minimumFractionDigits: 2})}</td>
                     </tr>

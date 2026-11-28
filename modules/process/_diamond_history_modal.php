@@ -21,7 +21,7 @@ declare(strict_types=1);
                     <div class="kpi-icon-tile kpi-icon-blue" style="width: 36px; height: 36px; border-radius: 10px;">
                         <?= svg_icon('clock-rotate-left', '', 18) ?>
                     </div>
-                    <h6 class="modal-title fw-bold mb-0 text-dark" id="diamondHistoryModalLabel">હીરાનો ઇતિહાસ & જર્ની</h6>
+                    <h6 class="modal-title fw-bold mb-0 text-dark" id="diamondHistoryModalLabel">હીરાનો ઇતિહાસ</h6>
                     <span class="finora-pill finora-pill-blue font-mono" id="dhist_kapan_badge">Kapan: -</span>
                 </div>
                 <button type="button" class="btn-close shadow-none" data-bs-dismiss="modal" aria-label="Close"></button>
@@ -142,8 +142,11 @@ declare(strict_types=1);
                     <span>સંપૂર્ણ જર્ની રિપોર્ટ</span>
                 </a>
                 <div class="d-flex align-items-center gap-2">
-                    <button type="button" class="btn btn-sm btn-outline-secondary" onclick="window.print()">
-                        <?= svg_icon('print', '', 14) ?>પ્રિન્ટ
+                    <button type="button" id="dhist_undo_stage_btn" class="btn btn-sm btn-outline-danger rounded-pill px-3" onclick="undoDiamondLastStage()">
+                        <?= svg_icon('rotate-left', 'me-1.5', 14) ?><span>છેલ્લું સ્ટેજ Undo</span>
+                    </button>
+                    <button type="button" class="btn btn-sm btn-outline-secondary rounded-pill px-3" onclick="window.print()">
+                        <?= svg_icon('print', 'me-1.5', 14) ?><span>પ્રિન્ટ</span>
                     </button>
                     <button type="button" class="btn btn-sm btn-primary" data-bs-dismiss="modal">બંધ કરો</button>
                 </div>
@@ -153,9 +156,12 @@ declare(strict_types=1);
 </div>
 
 <script>
+let dhistCurrentPacketId = 0;
+
 // Open Diamond History Modal & Fetch Records via AJAX
 function openDiamondHistoryModal(packetId) {
     if (!packetId) return;
+    dhistCurrentPacketId = parseInt(packetId, 10) || 0;
 
     const modalEl = document.getElementById('diamondHistoryModal');
     if (!modalEl) return;
@@ -212,6 +218,47 @@ function openDiamondHistoryModal(packetId) {
         });
 }
 
+function undoDiamondLastStage() {
+    if (!dhistCurrentPacketId) {
+        alert('પેકેટ ઉપલબ્ધ નથી.');
+        return;
+    }
+    erpConfirmAction('છેલ્લું stage Undo કરો?', undoDiamondLastStageConfirmed, {danger:true});
+}
+
+function undoDiamondLastStageConfirmed() {
+
+    const csrfToken = document.getElementById('qmodal_csrf')?.value
+        || document.querySelector('input[name="csrf_token"]')?.value
+        || '';
+    const postData = new URLSearchParams();
+    postData.append('csrf_token', csrfToken);
+    postData.append('packet_id', String(dhistCurrentPacketId));
+    postData.append('undo_last_stage', '1');
+
+    const btn = document.getElementById('dhist_undo_stage_btn');
+    if (btn) btn.disabled = true;
+
+    fetch('<?= BASE_URL ?>/modules/process/ajax_update_stage.php', {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/x-www-form-urlencoded',
+            'X-Requested-With': 'XMLHttpRequest'
+        },
+        body: postData.toString()
+    })
+    .then(res => res.json())
+    .then(data => {
+        if (!data.success) throw new Error(data.message || 'Stage Undo નિષ્ફળ ગયું.');
+        alert(data.message);
+        window.location.reload();
+    })
+    .catch(err => {
+        alert(err.message);
+        if (btn) btn.disabled = false;
+    });
+}
+
 // Render Received Data into Modal DOM
 function renderDiamondHistoryData(data) {
     const d = data.diamond || {};
@@ -252,7 +299,7 @@ function renderDiamondHistoryData(data) {
         splitContainer.style.display = 'block';
         splitList.innerHTML = children.map(c => `
             <a href="javascript:void(0)" onclick="openDiamondHistoryModal(${c.id})" class="finora-pill finora-pill-amber text-decoration-none font-mono">
-                ${window.svgIcon('gem', 'me-1', 12)}${escapeHtml(c.packet_no || c.diamond_no || '')} (${parseFloat(c.current_weight || c.weight || 0).toFixed(3)} ct - ${escapeHtml(c.current_stage || '')})
+                ${window.svgIcon('gem', 'me-1', 12)}${escapeHtml(c.packet_no || c.diamond_no || '')} (${parseFloat(c.current_weight || c.Wt || 0).toFixed(3)} ct - ${escapeHtml(c.current_stage || '')})
             </a>
         `).join('');
     } else {
@@ -297,6 +344,7 @@ function renderDiamondHistoryData(data) {
             const tops = parseFloat(r.tops_weight || 0);
             const party = r.party_name ? `<span class="fw-semibold text-dark">${window.svgIcon('industry', 'text-primary me-1', 13)}${escapeHtml(r.party_name)}</span>` : '<span class="text-muted">ઇન-હાઉસ</span>';
             const dateStr = r.assigned_date || (r.created_at ? r.created_at.substring(0, 10) : '—');
+            const returnDateStr = r.return_date ? ' • Return: ' + escapeHtml(r.return_date) : '';
             const locStr = r.receiving_location || r.outgoing_location || 'Surat';
 
             return `
@@ -313,7 +361,7 @@ function renderDiamondHistoryData(data) {
                     <td class="text-end font-mono ${loss > 0 ? 'text-danger fw-bold' : 'text-muted'}">${loss > 0 ? '-' + loss.toFixed(3) : '0.000'}</td>
                     <td class="text-end font-mono ${tops > 0 ? 'text-warning fw-bold' : 'text-muted'}">${tops > 0 ? '+' + tops.toFixed(3) : '0.000'}</td>
                     <td class="small font-mono">
-                        <div>${window.svgIcon('calendar', 'text-muted me-1', 12)}${escapeHtml(dateStr)}</div>
+                        <div>${window.svgIcon('calendar', 'text-muted me-1', 12)}${escapeHtml(dateStr)}${returnDateStr}</div>
                         <small class="text-muted">${window.svgIcon('location-dot', 'text-danger me-1', 12)}${escapeHtml(locStr)}</small>
                     </td>
                     <td class="pe-3 small text-muted font-mono" style="font-size: 0.74rem;">

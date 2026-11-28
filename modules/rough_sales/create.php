@@ -231,7 +231,7 @@ require_once __DIR__ . '/../../includes/header.php';
                             </select>
                         </div>
                         <div class="col-md-6">
-                            <label class="form-label small fw-bold text-muted">દલાલ (Broker Name)</label>
+                            <label class="form-label small fw-bold text-muted">દલાલ (Broker)</label>
                             <select name="broker_id" class="form-select">
                                 <option value="">Direct (કોઈ દલાલ નથી)</option>
                                 <?php foreach ($brokers as $br): ?>
@@ -313,7 +313,7 @@ require_once __DIR__ . '/../../includes/header.php';
                 </div>
                 <div class="erp-card-body">
                     <!-- Weight & Pcs -->
-                    <div class="form-subhead">વેચાણ નંગ અને વજન (Sale Quantity)</div>
+                    <div class="form-subhead">વેચાણ નંગ અને વજન (Sale Qty)</div>
                     <div class="row g-3 mb-4">
                         <div class="col-md-4">
                             <label class="form-label small fw-bold text-muted">વેચાણ નંગ (Sale Pcs)</label>
@@ -323,7 +323,7 @@ require_once __DIR__ . '/../../includes/header.php';
                             </div>
                         </div>
                         <div class="col-md-8">
-                            <label class="form-label small fw-bold text-primary">વેચાણ રફ વજન (Sale Weight Carats) *</label>
+                            <label class="form-label small fw-bold text-primary">વેચાણ રફ વજન (Sale Wt Carats) *</label>
                             <div class="input-group">
                                 <input min="0" type="number" step="0.01" name="weight" id="weight" class="form-control form-control-lg fw-bold text-primary font-mono" value="<?= number_format((float)($outSellPart['weight'] ?? 0.00), 2, '.', '') ?>" required oninput="if(parseFloat(this.value)<0) this.value=0;">
                                 <span class="input-group-text fw-bold text-primary">Ct</span>
@@ -473,42 +473,6 @@ require_once __DIR__ . '/../../includes/header.php';
                         <div class="mb-3">
                             <label class="form-label small fw-bold text-muted">Due Date (ચુકવણી છેલ્લી તારીખ) *</label>
                             <input type="date" name="due_date" id="due_date" class="form-control bg-light font-mono" value="<?= date('Y-m-d', strtotime('+50 days')) ?>" required>
-                        </div>
-
-                        <div class="mb-3">
-                            <label class="form-label small fw-bold text-muted">ચુકવણી સ્થિતિ (Payment Status) *</label>
-                            <select name="payment_status" id="payment_status_select" class="form-select no-search fw-semibold">
-                                <option value="pending" selected>🕒 Pending (લેવાના બાકી)</option>
-                                <option value="partial">⏳ Partial (અંશતઃ મળ્યા)</option>
-                                <option value="paid">✅ Paid (પૂરેપૂરા જમા)</option>
-                            </select>
-                        </div>
-
-                        <!-- Pending Notice Box -->
-                        <div id="pending_payment_notice" class="alert alert-soft-warning py-2 px-3 small mb-3 border">
-                            <?= svg_icon('clock', 'me-1 text-warning') ?>
-                            બિલ નિયત મુદતે ગ્રાહક ખાતામાં લેણું બોલશે.
-                        </div>
-
-                        <!-- Conditional Payment Settlement Box -->
-                        <div id="conditional_payment_box" style="display: none;" class="p-3 bg-light rounded-3 border mb-3">
-                            <div class="mb-2">
-                                <label class="form-label small fw-bold text-muted">મળેલ રકમ (Received Amount INR) *</label>
-                                <input type="number" step="0.01" name="received_amount" id="paid_amount" class="form-control fw-bold font-mono" value="0.00">
-                            </div>
-                            <div class="mb-2">
-                                <label class="form-label small fw-bold text-muted">મળ્યા તારીખ (Collection Date)</label>
-                                <input type="date" name="received_date" class="form-control" value="<?= date('Y-m-d') ?>">
-                            </div>
-                            <div>
-                                <label class="form-label small fw-bold text-muted">જમા બેંક / કેશ ખાતું (Bank Account)</label>
-                                <select name="bank_account_id" class="form-select">
-                                    <option value="">ખાતું પસંદ કરો...</option>
-                                    <?php foreach ($bankAccounts as $acc): ?>
-                                        <option value="<?= $acc['id'] ?>"><?= e($acc['account_name']) ?> (Bal: <?= format_inr($acc['current_balance']) ?>)</option>
-                                    <?php endforeach; ?>
-                                </select>
-                            </div>
                         </div>
 
                         <div class="mb-3">

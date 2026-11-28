@@ -419,9 +419,9 @@ require_once __DIR__ . '/../../includes/header.php';
                                     <th style="width: 45px;" class="text-center">#</th>
                                     <th style="min-width: 160px;">શેપ (Shape) *</th>
                                     <th style="min-width: 110px;">નંગ (Qty) *</th>
-                                    <th style="min-width: 140px;">કુલ વજન (Total Weight Ct) *</th>
-                                    <th style="min-width: 150px;">વજન / નંગ (Weight Per Shape Ct)</th>
-                                    <th style="min-width: 140px;">અંદાજિત ભાવ/Ct (Approx Price/Ct)</th>
+                                    <th style="min-width: 140px;">કુલ વજન (Total Wt Ct) *</th>
+                                    <th style="min-width: 150px;">વજન / નંગ (Wt Per Shape Ct)</th>
+                                    <th style="min-width: 140px;">અંદાજિત ભાવ/Ct (Rate/Ct)</th>
                                     <th style="width: 50px;" class="text-center">રદ</th>
                                 </tr>
                             </thead>
@@ -650,7 +650,7 @@ function recalculateShapeSummary() {
         shapeValidationError = `Total Shape Quantity (${totalShapePcs} Pcs) must match the selected Parcel Quantity (${parcelPcs} Pcs).`;
     } else if (actualDiff > (allowedDiff + 0.0001)) {
         isShapeValid = false;
-        shapeValidationError = `Shape-wise Total Weight (${totalShapeWeight.toFixed(3)} Ct) exceeds the allowed 1% parcel weight difference. Please correct the shape-wise weight entries. (Allowed: ${allowedDiff.toFixed(3)} Ct, Actual Difference: ${actualDiff.toFixed(3)} Ct).`;
+        shapeValidationError = `Shape-wise Total Wt (${totalShapeWeight.toFixed(3)} Ct) exceeds the allowed 1% parcel Wt difference. Please correct the shape-wise Wt entries. (Allowed: ${allowedDiff.toFixed(3)} Ct, Actual Difference: ${actualDiff.toFixed(3)} Ct).`;
     }
 
     if (shapeValidationBadge) {

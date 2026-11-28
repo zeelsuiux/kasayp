@@ -28,46 +28,106 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'settl
         $pdo->beginTransaction();
 
         if ($billType === 'rough_sale') {
-            $st = $pdo->prepare("SELECT net_amount, received_amount, invoice_no, party_id FROM rough_sales WHERE id = ?");
+            $st = $pdo->prepare("SELECT net_amount, received_amount, invoice_no, party_id, payment_currency, dollar_per_carat, dollar_rate, weight FROM rough_sales WHERE id = ?");
             $st->execute([$billId]);
             $b = $st->fetch();
 
             if ($b) {
-                $balance = max(0, (float)$b['net_amount'] - (float)$b['received_amount']);
-                $settleAmt = !empty($_POST['settle_amount']) ? min($balance, (float)$_POST['settle_amount']) : $balance;
-                if ($settleAmt <= 0) $settleAmt = $balance;
+                $billCurr = strtoupper($b['payment_currency'] ?? 'INR');
+                if ($billCurr !== 'USD') $billCurr = 'INR';
 
-                $newRcv = (float)$b['received_amount'] + $settleAmt;
+                if ($billCurr === 'USD') {
+                    $rate = (float)($b['dollar_rate'] ?? 0);
+                    $usdTotal = round((float)$b['weight'] * (float)$b['dollar_per_carat'], 2);
+                    if ($usdTotal <= 0 && (float)$b['net_amount'] > 0 && $rate > 0) {
+                        $usdTotal = round((float)$b['net_amount'] / $rate, 2);
+                    }
+                    $usdRcv = ($rate > 0) ? round((float)$b['received_amount'] / $rate, 2) : 0.00;
+                    $balance = max(0.0, round($usdTotal - $usdRcv, 2));
+                    $settleAmt = !empty($_POST['settle_amount']) ? min($balance, (float)$_POST['settle_amount']) : $balance;
+                    if ($settleAmt <= 0) $settleAmt = $balance;
+                    $settleInr = ($rate > 0) ? round($settleAmt * $rate, 2) : $settleAmt;
+                } else {
+                    $balance = max(0, (float)$b['net_amount'] - (float)$b['received_amount']);
+                    $settleAmt = !empty($_POST['settle_amount']) ? min($balance, (float)$_POST['settle_amount']) : $balance;
+                    if ($settleAmt <= 0) $settleAmt = $balance;
+                    $settleInr = $settleAmt;
+                }
+
+                if ($bankAccId) {
+                    $accSt = $pdo->prepare("SELECT currency, account_name FROM bank_accounts WHERE id = ?");
+                    $accSt->execute([$bankAccId]);
+                    $accRow = $accSt->fetch();
+                    $accCurr = strtoupper($accRow['currency'] ?? 'INR');
+                    if ($accCurr !== $billCurr) {
+                        throw new Exception("વેચાણ કલેક્શન માત્ર બિલના ચલણ ({$billCurr}) વાળા બેંક ખાતામાં જ જમા લઈ શકાય છે. પસંદ કરેલ ખાતું '{$accRow['account_name']}' ({$accCurr}) છે.");
+                    }
+                }
+
+                $newRcv = (float)$b['received_amount'] + $settleInr;
                 $newStatus = ($newRcv >= (float)$b['net_amount'] - 0.01) ? 'paid' : 'partial';
 
                 $upd = $pdo->prepare("UPDATE rough_sales SET payment_status = ?, received_amount = ?, received_date = ? WHERE id = ?");
                 $upd->execute([$newStatus, $newRcv, $paidDate, $billId]);
 
                 if ($bankAccId && $settleAmt > 0) {
-                    record_account_transaction($bankAccId, 'credit', $settleAmt, 'rough_sale', $billId, $b['invoice_no'], $paidDate, "Rough sale collection for {$b['invoice_no']}", $user['id']);
+                    $txnNote = ($billCurr === 'USD')
+                        ? "Rough sale collection for {$b['invoice_no']} ($ {$settleAmt} USD @ Rate {$b['dollar_rate']})"
+                        : "Rough sale collection for {$b['invoice_no']}";
+                    record_account_transaction($bankAccId, 'credit', $settleAmt, 'rough_sale', $billId, $b['invoice_no'], $paidDate, $txnNote, $user['id']);
                 }
-                update_party_balance((int)$b['party_id'], -$settleAmt);
+                update_party_balance((int)$b['party_id'], -$settleInr);
             }
         } elseif ($billType === 'polish_sale') {
-            $st = $pdo->prepare("SELECT net_amount, received_amount, invoice_no, party_id FROM polish_sales WHERE id = ?");
+            $st = $pdo->prepare("SELECT net_amount, received_amount, invoice_no, party_id, payment_currency, dollar_per_carat, dollar_rate, weight FROM polish_sales WHERE id = ?");
             $st->execute([$billId]);
             $b = $st->fetch();
 
             if ($b) {
-                $balance = max(0, (float)$b['net_amount'] - (float)$b['received_amount']);
-                $settleAmt = !empty($_POST['settle_amount']) ? min($balance, (float)$_POST['settle_amount']) : $balance;
-                if ($settleAmt <= 0) $settleAmt = $balance;
+                $billCurr = strtoupper($b['payment_currency'] ?? 'INR');
+                if ($billCurr !== 'USD') $billCurr = 'INR';
 
-                $newRcv = (float)$b['received_amount'] + $settleAmt;
+                if ($billCurr === 'USD') {
+                    $rate = (float)($b['dollar_rate'] ?? 0);
+                    $usdTotal = round((float)$b['weight'] * (float)$b['dollar_per_carat'], 2);
+                    if ($usdTotal <= 0 && (float)$b['net_amount'] > 0 && $rate > 0) {
+                        $usdTotal = round((float)$b['net_amount'] / $rate, 2);
+                    }
+                    $usdRcv = ($rate > 0) ? round((float)$b['received_amount'] / $rate, 2) : 0.00;
+                    $balance = max(0.0, round($usdTotal - $usdRcv, 2));
+                    $settleAmt = !empty($_POST['settle_amount']) ? min($balance, (float)$_POST['settle_amount']) : $balance;
+                    if ($settleAmt <= 0) $settleAmt = $balance;
+                    $settleInr = ($rate > 0) ? round($settleAmt * $rate, 2) : $settleAmt;
+                } else {
+                    $balance = max(0, (float)$b['net_amount'] - (float)$b['received_amount']);
+                    $settleAmt = !empty($_POST['settle_amount']) ? min($balance, (float)$_POST['settle_amount']) : $balance;
+                    if ($settleAmt <= 0) $settleAmt = $balance;
+                    $settleInr = $settleAmt;
+                }
+
+                if ($bankAccId) {
+                    $accSt = $pdo->prepare("SELECT currency, account_name FROM bank_accounts WHERE id = ?");
+                    $accSt->execute([$bankAccId]);
+                    $accRow = $accSt->fetch();
+                    $accCurr = strtoupper($accRow['currency'] ?? 'INR');
+                    if ($accCurr !== $billCurr) {
+                        throw new Exception("વેચાણ કલેક્શન માત્ર બિલના ચલણ ({$billCurr}) વાળા બેંક ખાતામાં જ જમા લઈ શકાય છે. પસંદ કરેલ ખાતું '{$accRow['account_name']}' ({$accCurr}) છે.");
+                    }
+                }
+
+                $newRcv = (float)$b['received_amount'] + $settleInr;
                 $newStatus = ($newRcv >= (float)$b['net_amount'] - 0.01) ? 'paid' : 'partial';
 
                 $upd = $pdo->prepare("UPDATE polish_sales SET payment_status = ?, received_amount = ?, received_date = ? WHERE id = ?");
                 $upd->execute([$newStatus, $newRcv, $paidDate, $billId]);
 
                 if ($bankAccId && $settleAmt > 0) {
-                    record_account_transaction($bankAccId, 'credit', $settleAmt, 'polish_sale', $billId, $b['invoice_no'], $paidDate, "Polish diamond sale collection for {$b['invoice_no']}", $user['id']);
+                    $txnNote = ($billCurr === 'USD')
+                        ? "Polish diamond sale collection for {$b['invoice_no']} ($ {$settleAmt} USD @ Rate {$b['dollar_rate']})"
+                        : "Polish diamond sale collection for {$b['invoice_no']}";
+                    record_account_transaction($bankAccId, 'credit', $settleAmt, 'polish_sale', $billId, $b['invoice_no'], $paidDate, $txnNote, $user['id']);
                 }
-                update_party_balance((int)$b['party_id'], -$settleAmt);
+                update_party_balance((int)$b['party_id'], -$settleInr);
             }
         }
 
@@ -81,7 +141,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'settl
     }
 }
 
-$bankAccounts = $pdo->query("SELECT id, account_name, current_balance FROM bank_accounts WHERE status = 'active'")->fetchAll();
+$bankAccounts = $pdo->query("SELECT id, account_name, current_balance, currency FROM bank_accounts WHERE status = 'active'")->fetchAll();
 
 // Receivables Schedule Query (માત્ર વેચાણ અને વસૂલાત લેણું)
 $filter = trim($_GET['filter'] ?? 'pending');
@@ -91,19 +151,19 @@ if (!in_array($currFilter, ['all', 'inr', 'usd'], true)) {
 }
 
 $query = "
-    (SELECT 'rough_sale' as bill_type, 'Rough Sale' as category, id, invoice_no as doc_no, sale_date as bill_date,
+    SELECT 'rough_sale' as bill_type, 'Rough Sale' as category, id, invoice_no as doc_no, sale_date as bill_date,
             party_id, net_amount as total_amt, received_amount as paid_amount, (net_amount - received_amount) as balance,
             due_days, due_date, payment_status as status, received_date as chukvya_date, 'receivable' as direction,
             payment_currency, dollar_per_carat, dollar_rate, weight,
             ROUND(COALESCE(weight, 0) * COALESCE(dollar_per_carat, 0), 2) as dollar_total
-     FROM rough_sales)
+     FROM rough_sales
     UNION ALL
-    (SELECT 'polish_sale' as bill_type, 'Polish Sale' as category, id, invoice_no as doc_no, sale_date as bill_date,
+    SELECT 'polish_sale' as bill_type, 'Polish Sale' as category, id, invoice_no as doc_no, sale_date as bill_date,
             party_id, net_amount as total_amt, received_amount as paid_amount, (net_amount - received_amount) as balance,
             due_days, due_date, payment_status as status, received_date as chukvya_date, 'receivable' as direction,
             payment_currency, dollar_per_carat, dollar_rate, weight,
             ROUND(COALESCE(weight, 0) * COALESCE(dollar_per_carat, 0), 2) as dollar_total
-     FROM polish_sales)
+     FROM polish_sales
 ";
 
 // 1. Calculate Summary Totals for Receivables Only (INR લેણું & Dollar લેણું)
@@ -358,6 +418,30 @@ $bankCount = (int)$pdo->query("SELECT COUNT(*) FROM bank_accounts WHERE status =
                                         </button>
 
                                         <!-- Quick Collection Modal -->
+                                        <?php 
+                                            $billCurr = strtoupper($b['payment_currency'] ?? 'INR');
+                                            if ($billCurr !== 'USD') $billCurr = 'INR';
+                                            $isUsdBill = ($billCurr === 'USD');
+                                            $rate = (float)($b['dollar_rate'] ?? 0);
+
+                                            if ($isUsdBill) {
+                                                $usdTotal = round((float)$b['weight'] * (float)$b['dollar_per_carat'], 2);
+                                                if ($usdTotal <= 0 && (float)$b['net_amount'] > 0 && $rate > 0) {
+                                                    $usdTotal = round((float)$b['net_amount'] / $rate, 2);
+                                                }
+                                                $usdRcv = ($rate > 0) ? round((float)$b['received_amount'] / $rate, 2) : 0.00;
+                                                $nativeBal = max(0.0, round($usdTotal - $usdRcv, 2));
+                                                $currSign = '$';
+                                            } else {
+                                                $nativeBal = max(0.0, (float)$b['balance']);
+                                                $currSign = '₹';
+                                            }
+
+                                            // Rule 1: Only show bank accounts matching the bill's currency!
+                                            $matchingAccounts = array_filter($bankAccounts, function($a) use ($billCurr) {
+                                                return strtoupper($a['currency'] ?? 'INR') === $billCurr;
+                                            });
+                                        ?>
                                         <div class="modal fade" id="collectModal<?= $b['bill_type'] . $b['id'] ?>" tabindex="-1">
                                             <div class="modal-dialog modal-dialog-centered text-start">
                                                 <div class="modal-content">
@@ -375,13 +459,25 @@ $bankCount = (int)$pdo->query("SELECT COUNT(*) FROM bank_accounts WHERE status =
                                                         </div>
                                                         <div class="modal-body">
                                                             <div class="p-2.5 bg-light rounded-3 mb-3 border">
-                                                                <div>ગ્રાહક / પાર્ટી: <strong><?= e($b['party_name']) ?></strong></div>
-                                                                <div>કુલ બાકી લેણું: <strong class="text-success"><?= format_inr($b['balance']) ?></strong></div>
+                                                                <div class="d-flex justify-content-between align-items-center mb-1">
+                                                                    <span>ગ્રાહક / પાર્ટી: <strong><?= e($b['party_name']) ?></strong></span>
+                                                                    <span class="badge <?= $isUsdBill ? 'bg-success' : 'bg-primary' ?> px-2 py-1 font-mono">
+                                                                        <?= $isUsdBill ? 'USD ($)' : 'INR (₹)' ?>
+                                                                    </span>
+                                                                </div>
+                                                                <div>કુલ બાકી લેણું: 
+                                                                    <?php if ($isUsdBill): ?>
+                                                                        <strong class="text-success fs-5 font-mono">$ <?= number_format($nativeBal, 2) ?></strong>
+                                                                        <small class="text-muted ms-1">(₹ <?= format_inr($b['balance']) ?> @ ₹<?= number_format($rate, 2) ?>)</small>
+                                                                    <?php else: ?>
+                                                                        <strong class="text-success fs-5 font-mono"><?= format_inr($b['balance']) ?></strong>
+                                                                    <?php endif; ?>
+                                                                </div>
                                                             </div>
 
                                                             <div class="mb-3">
-                                                                <label class="form-label small fw-bold text-muted">જમા લેવાની રકમ (Collection Amount INR) *</label>
-                                                                <input type="number" step="0.01" name="settle_amount" class="form-control fw-bold text-success" value="<?= (float)$b['balance'] ?>" max="<?= (float)$b['balance'] ?>" required>
+                                                                <label class="form-label small fw-bold text-muted">જમા લેવાની રકમ (Collection Amt <?= $billCurr === 'USD' ? 'USD $' : 'INR ₹' ?>) *</label>
+                                                                <input type="number" step="0.01" name="settle_amount" class="form-control fw-bold text-success font-mono" value="<?= $nativeBal ?>" max="<?= $nativeBal ?>" required>
                                                                 <small class="text-muted">પૂરેપૂરી રકમ અથવા અંશતઃ (Partial) રકમ દાખલ કરો.</small>
                                                             </div>
 
@@ -391,18 +487,27 @@ $bankCount = (int)$pdo->query("SELECT COUNT(*) FROM bank_accounts WHERE status =
                                                             </div>
 
                                                             <div class="mb-3">
-                                                                <label class="form-label small fw-bold text-muted">કયા Bank / Cash ખાતામાં રકમ જમા થઈ?</label>
-                                                                <select name="bank_account_id" class="form-select no-search" required>
-                                                                    <option value="">ખાતું પસંદ કરો...</option>
-                                                                    <?php foreach ($bankAccounts as $acc): ?>
-                                                                        <option value="<?= $acc['id'] ?>"><?= e($acc['account_name']) ?> (Bal: <?= format_inr($acc['current_balance']) ?>)</option>
-                                                                    <?php endforeach; ?>
+                                                                <label class="form-label small fw-bold text-muted">
+                                                                    <?= svg_icon('building-columns', 'text-success me-1') ?>કયા Bank / Cash ખાતામાં રકમ જમા થઈ? (માત્ર <span class="badge bg-success-subtle text-success"><?= $billCurr ?></span> ખાતાઓ) *
+                                                                </label>
+                                                                <select name="bank_account_id" class="form-select no-search fw-semibold" required>
+                                                                    <?php if (empty($matchingAccounts)): ?>
+                                                                        <option value="" disabled selected>⚠️ સિસ્ટમમાં કોઈ સક્રિય <?= $billCurr ?> બેંક/રોકડ ખાતું નથી!</option>
+                                                                    <?php else: ?>
+                                                                        <option value="">-- <?= $billCurr ?> ખાતું પસંદ કરો --</option>
+                                                                        <?php foreach ($matchingAccounts as $acc): ?>
+                                                                            <option value="<?= $acc['id'] ?>">
+                                                                                <?= e($acc['account_name']) ?> (<?= $billCurr ?> - Bal: <?= ($billCurr === 'USD' ? '$ ' . number_format((float)$acc['current_balance'], 2) : format_inr($acc['current_balance'])) ?>)
+                                                                            </option>
+                                                                        <?php endforeach; ?>
+                                                                    <?php endif; ?>
                                                                 </select>
+                                                                <small class="text-muted">નિયમ મુજબ વેચાણ કલેક્શન માત્ર બિલના ચલણ (<?= $billCurr ?>) વાળા ખાતામાં જ જમા લઈ શકાશે.</small>
                                                             </div>
                                                         </div>
                                                         <div class="modal-footer">
                                                             <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">રદ કરો</button>
-                                                            <button type="submit" class="btn btn-success btn-sm fw-bold">
+                                                            <button type="submit" class="btn btn-success btn-sm fw-bold" <?= empty($matchingAccounts) ? 'disabled' : '' ?>>
                                                                 <?= svg_icon('arrow-down-left', 'me-1') ?>રકમ જમા લો (Confirm Collection)
                                                             </button>
                                                         </div>

@@ -46,7 +46,9 @@ if (isset($_GET['action']) && $_GET['action'] === 'download_template') {
         'date',
         'pcs (Qty)',
         'weight',
-        'price per carat',
+        'dollar / ct',
+        'dollar rate',
+        'price / ct inr',
         'tag',
         'process tag',
         'description',
@@ -61,10 +63,9 @@ if (isset($_GET['action']) && $_GET['action'] === 'download_template') {
     
     // Realistic sample rows
     $today = date('Y-m-d');
-    fputcsv($out, ['PKT-101', $today, '1', '424.990', '25.00', 'Tops', 'Sell', 'Orange pink fancy rough', 'Antwerp Rough Direct Ltd', 'Kanti Dalal Surat', '60', '1.00', 'Surat', 'OFC', '12']);
-    fputcsv($out, ['PKT-102', $today, '185', '186.070', '12000.00', 'Rough', 'Assort', 'Yellow rough sorting lot', 'Shree Ramkrishna Rough Supply', 'Direct', '50', '0.00', 'Surat', 'N1', '3']);
-    fputcsv($out, ['PKT-103', $today, '50', '65.450', '8500.00', 'Rejection', 'Hold', 'Small rejection stones on hold', 'Surat Diamond Trading Co', 'Ramesh Dalal BDB', '45', '0.50', 'Mumbai', 'M2', '2']);
-    fputcsv($out, ['PKT-104', $today, '12', '14.280', '16500.00', 'Rough', 'Assort', 'White octahedron rough', 'Dharmanandan Rough Impex', 'Direct', '50', '0.00', 'Katargam', 'OFC', '5']);
+    fputcsv($out, ['PKT-101', $today, '1', '424.990', '25.00', '85.50', '', 'Tops', 'Sell', 'Orange pink fancy rough', 'Antwerp Rough Direct Ltd', 'Kanti Dalal Surat', '60', '1.00', 'Surat', 'OFC', '12']);
+    fputcsv($out, ['PKT-102', $today, '185', '186.070', '550.00', '', '', 'Rough', 'Assort', 'Yellow rough sorting lot', 'Shree Ramkrishna Rough Supply', 'Direct', '50', '0.00', 'Surat', 'N1', '3']);
+    fputcsv($out, ['PKT-103', $today, '50', '65.450', '', '', '8500.00', 'Rejection', 'Hold', 'Small rejection stones on hold', 'Surat Diamond Trading Co', 'Ramesh Dalal BDB', '45', '0.50', 'Mumbai', 'M2', '2']);
     
     fclose($out);
     exit;
@@ -284,8 +285,20 @@ function map_imported_rows(array $rawRows, array $masterTags, array $masterProce
                 elseif ((str_contains($name, 'weight') || str_contains($name, 'carat') || str_contains($name, 'cts') || str_contains($name, 'વજન') || $name === 'wt') && !isset($colMap['weight'])) {
                     $colMap['weight'] = $cIdx;
                 }
-                // 10. Price per carat
-                elseif ((str_contains($name, 'price') || str_contains($name, 'rate') || str_contains($name, 'ભાવ') || str_contains($name, 'દર')) && !isset($colMap['price_per_carat'])) {
+                // 10. Dollar / Ct
+                elseif ((str_contains($name, 'dollar') || str_contains($name, 'dolar') || str_contains($name, 'us$') || str_contains($name, 'usd')) && str_contains($name, 'ct') && !str_contains($name, 'rate') && !isset($colMap['dollar_per_carat'])) {
+                    $colMap['dollar_per_carat'] = $cIdx;
+                }
+                // 10b. Dollar Rate
+                elseif ((str_contains($name, 'dollarrate') || str_contains($name, 'dolarrate') || str_contains($name, 'usdrate') || str_contains($name, 'exchangerate')) && !isset($colMap['dollar_rate'])) {
+                    $colMap['dollar_rate'] = $cIdx;
+                }
+                // 10c. INR Price / Ct
+                elseif ((str_contains($name, 'pricectinr') || str_contains($name, 'inr') || str_contains($name, 'price per ct') || str_contains($name, 'priceperct') || str_contains($name, 'price per carat') || str_contains($name, 'pricepercarat')) && !isset($colMap['price_per_carat_inr'])) {
+                    $colMap['price_per_carat_inr'] = $cIdx;
+                }
+                // 10d. Legacy generic price/rate fallback (INR)
+                elseif ((str_contains($name, 'price') || str_contains($name, 'rate') || str_contains($name, 'ભાવ') || str_contains($name, 'દર')) && !isset($colMap['price_per_carat_inr']) && !isset($colMap['price_per_carat'])) {
                     $colMap['price_per_carat'] = $cIdx;
                 }
                 // 11. Supplier Party
@@ -383,7 +396,46 @@ function map_imported_rows(array $rawRows, array $masterTags, array $masterProce
         // Dabba Number
         $dabba = isset($colMap['dabba']) ? trim((string)($r[$colMap['dabba']] ?? '')) : '';
 
+        $pcs = isset($colMap['pcs']) ? max(1, (int)($r[$colMap['pcs']] ?? 1)) : 1;
+        $tag = isset($colMap['tag']) ? trim((string)($r[$colMap['tag']] ?? '')) : '';
+        $processTag = isset($colMap['process_tag']) ? trim((string)($r[$colMap['process_tag']] ?? '')) : '';
+        $supplierParty = isset($colMap['supplier_party']) ? trim((string)($r[$colMap['supplier_party']] ?? '')) : '';
+        $broker = isset($colMap['broker']) ? trim((string)($r[$colMap['broker']] ?? '')) : '';
+        $description = isset($colMap['description']) ? trim((string)($r[$colMap['description']] ?? '')) : '';
+
+        $dollarPerCarat = isset($colMap['dollar_per_carat'])
+            ? max(0.0, round((float)str_replace(['$', ','], '', (string)($r[$colMap['dollar_per_carat']] ?? 0)), 2))
+            : 0.00;
+        $dollarRate = isset($colMap['dollar_rate'])
+            ? max(0.0, round((float)str_replace(['₹', '$', ','], '', (string)($r[$colMap['dollar_rate']] ?? 0)), 2))
+            : 0.00;
+        $pricePerCtInr = isset($colMap['price_per_carat_inr'])
+            ? max(0.0, round((float)str_replace(['₹', ','], '', (string)($r[$colMap['price_per_carat_inr']] ?? 0)), 2))
+            : 0.00;
+        $legacyPrice = isset($colMap['price_per_carat'])
+            ? max(0.0, round((float)str_replace(['₹', '$', ','], '', (string)($r[$colMap['price_per_carat']] ?? 0)), 2))
+            : 0.00;
+
+        $paymentCurrency = 'INR';
+        $priceCt = $pricePerCtInr;
         $paymentAmt = round($weight * $priceCt, 2);
+        if ($dollarPerCarat > 0) {
+            $paymentCurrency = 'USD';
+            if ($dollarRate > 0) {
+                $priceCt = round($dollarPerCarat * $dollarRate, 2);
+                $pricePerCtInr = $priceCt;
+                $paymentAmt = round($weight * $priceCt, 2);
+            } else {
+                $priceCt = 0.00;
+                $pricePerCtInr = 0.00;
+                $paymentAmt = round($weight * $dollarPerCarat, 2);
+            }
+        } elseif ($priceCt <= 0 && $legacyPrice > 0) {
+            $priceCt = $legacyPrice;
+            $pricePerCtInr = $legacyPrice;
+            $paymentAmt = round($weight * $legacyPrice, 2);
+        }
+
         $brokerageAmt = round($paymentAmt * ($brokeragePercent / 100), 2);
         $netPayment = round($paymentAmt + $brokerageAmt, 2);
         $avgSize = ($pcs > 0) ? round($weight / $pcs, 3) : 0.000;
@@ -395,9 +447,13 @@ function map_imported_rows(array $rawRows, array $masterTags, array $masterProce
             'weight' => $weight,
             'avg_size' => $avgSize,
             'price_per_carat' => $priceCt,
+            'dollar_per_carat' => $dollarPerCarat,
+            'dollar_rate' => $dollarRate,
+            'price_per_carat_inr' => $pricePerCtInr,
+            'payment_currency' => $paymentCurrency,
             'tag' => $tag,
             'process_tag' => $processTag,
-            'description' => $desc,
+            'description' => $description,
             'supplier_party' => $supplierParty,
             'broker' => $broker,
             'due_days' => $dueDays,
@@ -510,9 +566,9 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
                         party_payment_status, destination, safe, dabba, product_description,
                         tag, process_tag, status, created_by
                     ) VALUES (
-                        ?, ?, 'INR', ?, ?,
+                        ?, ?, ?, ?, ?,
                         ?, ?, ?, ?,
-                        0.00, 0.00, ?,
+                        ?, ?, ?,
                         ?, ?, ?,
                         0.00, ?, ?, ?,
                         'pending', ?, ?, ?, ?,
@@ -523,8 +579,8 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
                 // Update statement if replacing
                 $updateStmt = $pdo->prepare("
                     UPDATE rough_purchases SET
-                        purchase_date = ?, party_id = ?, broker_id = ?, pcs = ?, weight = ?,
-                        available_weight = ?, available_pcs = ?, price_per_carat_inr = ?,
+                        purchase_date = ?, payment_currency = ?, party_id = ?, broker_id = ?, pcs = ?, weight = ?,
+                        available_weight = ?, available_pcs = ?, dollar_per_carat = ?, dollar_rate = ?, price_per_carat_inr = ?,
                         payment_amount = ?, brokerage_percent = ?, brokerage_amount = ?, net_payment = ?, 
                         due_days = ?, due_date = ?, destination = ?, safe = ?, dabba = ?, 
                         product_description = ?, tag = ?, process_tag = ?
@@ -604,7 +660,11 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
                     $weight = (float)$lot['weight'];
                     $pcs = (int)$lot['pcs'];
                     $priceCt = (float)$lot['price_per_carat'];
-                    $paymentAmt = round($weight * $priceCt, 2);
+                    $dollarPerCarat = (float)($lot['dollar_per_carat'] ?? 0);
+                    $dollarRate = (float)($lot['dollar_rate'] ?? 0);
+                    $pricePerCtInr = (float)($lot['price_per_carat_inr'] ?? 0);
+                    $paymentCurrency = (string)($lot['payment_currency'] ?? 'INR');
+                    $paymentAmt = round($weight * (($paymentCurrency === 'USD' && $dollarRate <= 0) ? $dollarPerCarat : $priceCt), 2);
 
                     $brokeragePct = (float)($lot['brokerage_percent'] ?? 0.00);
                     $brokerageAmt = round($paymentAmt * ($brokeragePct / 100), 2);
@@ -619,8 +679,8 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
 
                     if ($existingId && $onDuplicate === 'update') {
                         $updateStmt->execute([
-                            $purchaseDate, $partyId, $brokerId, $pcs, $weight,
-                            $weight, $pcs, $priceCt,
+                            $purchaseDate, $paymentCurrency, $partyId, $brokerId, $pcs, $weight,
+                            $weight, $pcs, $dollarPerCarat, $dollarRate, $pricePerCtInr,
                             $paymentAmt, $brokeragePct, $brokerageAmt, $netPayment,
                             $dueDays, $dueDate,
                             $destination, $safe, $dabba, $desc, $tag, $processTag,
@@ -629,9 +689,9 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
                         $updated++;
                     } else {
                         $insertStmt->execute([
-                            $pktNo, $purchaseDate, $partyId, $brokerId,
+                            $pktNo, $purchaseDate, $paymentCurrency, $partyId, $brokerId,
                             $pcs, $weight, $weight, $pcs,
-                            $priceCt,
+                            $dollarPerCarat, $dollarRate, $pricePerCtInr,
                             $paymentAmt, $brokeragePct, $brokerageAmt,
                             $netPayment, $dueDays, $dueDate,
                             $destination, $safe, $dabba, $desc,
@@ -692,36 +752,6 @@ require_once __DIR__ . '/../../includes/header.php';
                     <?= csrf_field() ?>
                     <input type="hidden" name="action" value="preview">
 
-                    <!-- Excel Columns Required Hint Banner -->
-                    <div class="p-3 mb-4 rounded-3 bg-light border">
-                        <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-2">
-                            <div class="d-flex align-items-center gap-2">
-                                <span class="badge bg-success">સંપૂર્ણ ૧૫ કોલમો (Bulk Upload Fields)</span>
-                                <small class="text-muted fw-semibold">તમારી એક્સેલ ફાઇલમાં આ ક્રમ અથવા હેડર હોવા જોઈએ:</small>
-                            </div>
-                            <a href="<?= BASE_URL ?>/modules/rough_purchase/import.php?action=download_template" class="small text-success text-decoration-none fw-bold">
-                                <?= svg_icon('download', 'me-1', 13) ?>ટેમ્પલેટ ડાઉનલોડ
-                            </a>
-                        </div>
-                        <div class="d-flex flex-wrap gap-1 font-mono small">
-                            <span class="badge bg-white text-dark border">1. packet no</span>
-                            <span class="badge bg-white text-dark border">2. date</span>
-                            <span class="badge bg-white text-dark border">3. pcs (Qty)</span>
-                            <span class="badge bg-white text-success border border-success">4. weight</span>
-                            <span class="badge bg-white text-primary border border-primary">5. price per carat</span>
-                            <span class="badge bg-white text-info border border-info">6. tag (Rough/Tops/Rejection)</span>
-                            <span class="badge bg-white text-warning text-dark border border-warning">7. process tag (Sell/Hold/Assort)</span>
-                            <span class="badge bg-white text-muted border">8. description</span>
-                            <span class="badge bg-white text-purple border" style="color:#6f42c1;border-color:#d6b6f7;">9. supplier party</span>
-                            <span class="badge bg-white text-primary border border-primary">10. broker (દલાલ)</span>
-                            <span class="badge bg-white text-dark border">11. due days (મુદત / Terms / Days / Due Date)</span>
-                            <span class="badge bg-white text-danger border border-danger">12. brokerage % (દલાલી)</span>
-                            <span class="badge bg-white text-secondary border">13. destination</span>
-                            <span class="badge bg-white text-secondary border">14. safe</span>
-                            <span class="badge bg-white text-dark border border-dark">15. dabba</span>
-                        </div>
-                    </div>
-
                     <div class="row g-4 mb-4">
                         <!-- Option A: File Upload -->
                         <div class="col-md-6 border-end">
@@ -744,7 +774,7 @@ require_once __DIR__ . '/../../includes/header.php';
                             <label class="form-label fw-bold text-dark mb-2">
                                 પદ્ધતિ B: એક્સેલમાંથી સીધો કોપી-પેસ્ટ (Copy & Paste)
                             </label>
-                            <textarea name="paste_data" class="form-control font-mono small" rows="7" placeholder="એક્સેલમાંથી લાઇન કોપી કરીને અહીં પેસ્ટ કરો (Ctrl + V)...&#10;ઉદાહરણ:&#10;packet no	date	pcs (Qty)	weight	price per carat	tag	process tag	description	supplier party	broker	due days	brokerage %	destination	safe	dabba&#10;PKT-101	2026-11-17	1	424.990	25.00	Tops	Sell	Orange pink	Antwerp Rough Direct Ltd	Kanti Dalal Surat	60	1.00	Surat	OFC	12"></textarea>
+                            <textarea name="paste_data" class="form-control font-mono small" rows="7" placeholder="એક્સેલમાંથી લાઇન કોયી કરીને અહીં પેસ્ટ કરો (Ctrl + V)...&#10;Header: packet no	date	pcs (Qty)	weight	dollar / ct	dollar rate	price / ct inr	tag	process tag	description	supplier party	broker	due days	brokerage %	destination	safe	dabba&#10;PKT-101	2026-11-17	1	424.990	25.00	85.50		Top	Sell	Orange pink	Antwerp Rough Direct Ltd	Kanti Dalal Surat	60	1.00	Surat	OFC	12"></textarea>
                             <div class="small text-muted mt-1">
                                 એક્સેલ શીટમાંથી હેડર સહિતની રોઝ કોપી કરીને સીધી અહીં પેસ્ટ કરી શકાય છે.
                             </div>
@@ -865,8 +895,10 @@ require_once __DIR__ . '/../../includes/header.php';
                                     <th>Supplier Party</th>
                                     <th>Broker (દલાલ)</th>
                                     <th class="text-end">Pcs</th>
-                                    <th class="text-end">Weight (Ct)</th>
-                                    <th class="text-end">Price / Ct</th>
+                                    <th class="text-end">Wt (Ct)</th>
+                                    <th class="text-end">Dolar / Ct</th>
+                                    <th class="text-end">Dolar Rate</th>
+                                    <th class="text-end">INR Price / Ct</th>
                                     <th class="text-center" style="min-width: 110px;">Due Days (મુદ્દત)</th>
                                     <th class="text-center">Brokerage %</th>
                                     <th class="text-center">Tag</th>
@@ -892,7 +924,9 @@ require_once __DIR__ . '/../../includes/header.php';
                                         </td>
                                         <td class="text-end font-mono"><?= $lot['pcs'] ?></td>
                                         <td class="text-end font-mono fw-bold text-success"><?= format_carat($lot['weight']) ?></td>
-                                        <td class="text-end font-mono"><?= format_inr($lot['price_per_carat']) ?></td>
+                                        <td class="text-end font-mono"><?= (float)$lot['dollar_per_carat'] > 0 ? '$' . number_format((float)$lot['dollar_per_carat'], 2) : '—' ?></td>
+                                        <td class="text-end font-mono"><?= (float)$lot['dollar_rate'] > 0 ? number_format((float)$lot['dollar_rate'], 2) : '<span class="badge bg-warning-subtle text-warning-emphasis border">Stand Dollar</span>' ?></td>
+                                        <td class="text-end font-mono"><?= (float)$lot['price_per_carat_inr'] > 0 ? format_inr((float)$lot['price_per_carat_inr']) : '—' ?></td>
                                         <td class="text-center font-mono small" style="min-width: 110px;">
                                             <div class="input-group input-group-sm justify-content-center">
                                                 <input type="number" class="form-control form-control-sm font-mono text-center due-days-input fw-bold" 

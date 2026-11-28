@@ -72,10 +72,15 @@ $vouchers = array_slice($allVouchers, $pagData['offset'], $pagData['per_page']);
 
 <!-- Standardized Enterprise Page Header -->
 <?= render_page_header(
-    'Sales Jangad (પોલિશ હીરા વેચાણ / મેમો)',
-    'માત્ર પોલિશ તૈયાર થયા બાદ વેચાણ જોવા માટે, બ્રોકર મેમો અને GIA લેબ જાંગડ (કારખાના પ્રોસેસ Job Work માં થાય છે)',
+    'Jangad રજિસ્ટર (જાંગડ / મેમો હિસાબ)',
+    'રફ, પોલિશ GIA અને પાર્સલ વેચાણ / જોવા માટેનો મેમો (કારખાના પ્રોસેસ Job Work માં થાય છે)',
     'file-invoice',
-    '<a href="' . BASE_URL . '/modules/jangad/create.php" class="btn btn-primary px-3 shadow-sm">' . svg_icon('plus', 'me-1') . 'નવો Sales Jangad ઇસ્યુ કરો</a>'
+    '<div class="d-flex flex-wrap gap-2">
+        <a href="' . BASE_URL . '/modules/jangad/create.php?type=rough_sell" class="btn btn-sm btn-outline-secondary px-3 py-1.5 rounded-pill shadow-xs">' . svg_icon('diamond', 'me-1') . '+ Rough વેચાણ</a>
+        <a href="' . BASE_URL . '/modules/jangad/create.php?type=parcel_sell" class="btn btn-sm btn-outline-primary px-3 py-1.5 rounded-pill shadow-xs">' . svg_icon('boxes-stacked', 'me-1') . '+ Parcel વેચાણ</a>
+        <a href="' . BASE_URL . '/modules/jangad/create.php?type=gia_sell" class="btn btn-sm btn-primary px-3 py-1.5 rounded-pill shadow-xs">' . svg_icon('gem', 'me-1') . '+ GIA વેચાણ</a>
+        <a href="' . BASE_URL . '/modules/jangad/create.php?type=gia_send" class="btn btn-sm btn-outline-secondary px-3 py-1.5 rounded-pill shadow-xs">' . svg_icon('award', 'me-1') . '+ GIA લેબ મોકલો</a>
+     </div>'
 ) ?>
 
 <!-- Donezo Metric Stat Cards -->
@@ -147,7 +152,7 @@ $vouchers = array_slice($allVouchers, $pagData['offset'], $pagData['per_page']);
                 </thead>
                 <tbody>
                     <?php if (empty($vouchers)): ?>
-                        <tr><td colspan="9" class="text-center py-5 text-muted">કોઈ Jangad વાઉચર મળ્યું નથી.</td></tr>
+                        <tr><td colspan="9" class="text-center py-5 text-muted"><div class="erp-table-empty-state"><div class="mb-2 text-primary"><?= svg_icon('file-invoice', '', 32) ?></div><div class="fw-bold text-dark mb-1">કોઈ Jangad વાઉચર મળ્યું નથી.</div><small class="text-muted">નવું જાંગડ બનાવવા ઉપર આપેલ બટન પર ક્લિક કરો.</small></div></td></tr>
                     <?php else: ?>
                         <?php foreach ($vouchers as $v): ?>
                             <?php

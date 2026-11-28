@@ -63,20 +63,8 @@ $periodQueryStr = '&period=' . urlencode($activePeriod) . ($activePeriod === 'cu
     ) ?>
 
     <!-- Period & Date Range Filter Toolbar -->
-    <div class="finora-card p-3 mb-4 shadow-xs border">
-        <div class="d-flex flex-wrap align-items-center justify-content-between gap-3">
-            <div class="d-flex align-items-center gap-2">
-                <div class="kpi-icon-tile kpi-icon-blue" style="width: 38px; height: 38px;">
-                    <?= svg_icon('calendar-days', '', 18) ?>
-                </div>
-                <div>
-                    <div class="small text-muted fw-semibold">પસંદ કરેલ સમયગાળો:</div>
-                    <span class="badge bg-primary-subtle text-primary border border-primary-subtle font-mono fs-6 px-2.5 py-1">
-                        <?= e($pInfo['label']) ?>
-                    </span>
-                </div>
-            </div>
-
+    <div class="finora-card p-2.5 mb-4 shadow-xs border">
+        <div class="d-flex flex-wrap align-items-center justify-content-start gap-2">
             <?= render_period_filter_toolbar($activePeriod, $purDateFrom, $purDateTo, BASE_URL . '/modules/reports/summary.php') ?>
         </div>
     </div>

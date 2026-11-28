@@ -157,7 +157,26 @@ $search = trim((string)($_GET['search'] ?? ''));
         }
     }
 
-    $jwDetailSql = "SELECT p.*, COALESCE(p.current_weight, p.weight) as cur_wt, k.kapan_code, k.kapan_name, pt.party_name 
+    $jwDetailSql = "SELECT p.*, COALESCE(p.current_weight, p.weight) as cur_wt, k.kapan_code, k.kapan_name, pt.party_name,
+                    (
+                        SELECT dsh.party_id
+                        FROM diamond_stage_history dsh
+                        WHERE dsh.packet_id = p.id
+                          AND dsh.stage_code IN ('factory', 'outsource_factory', 'mfg', 'mfg_polish', 'polishing', 'faceting')
+                          AND dsh.party_id IS NOT NULL AND dsh.party_id > 0
+                        ORDER BY dsh.id DESC
+                        LIMIT 1
+                    ) AS previous_factory_id,
+                    (
+                        SELECT COALESCE(pt_f.party_name, dsh_f.party_name)
+                        FROM diamond_stage_history dsh_f
+                        LEFT JOIN parties pt_f ON dsh_f.party_id = pt_f.id
+                        WHERE dsh_f.packet_id = p.id
+                          AND dsh_f.stage_code IN ('factory', 'outsource_factory', 'mfg', 'mfg_polish', 'polishing', 'faceting')
+                          AND dsh_f.party_id IS NOT NULL AND dsh_f.party_id > 0
+                        ORDER BY dsh_f.id DESC
+                        LIMIT 1
+                    ) AS previous_factory_name
                     FROM packets p 
                     LEFT JOIN kapans k ON p.kapan_id = k.id 
                     LEFT JOIN parties pt ON p.assigned_party_id = pt.id 
@@ -200,19 +219,17 @@ $search = trim((string)($_GET['search'] ?? ''));
             $d = $st['def'];
             $pct = $totJwWeight > 0 ? round(($st['weight'] / $totJwWeight) * 100, 1) : 0;
         ?>
-            <div style="flex: 1 1 0; min-width: 100px;">
+            <div style="flex: 1 1 0; min-width: 128px;">
                 <a href="<?= BASE_URL ?>/modules/process/jobwork_stock.php?stage=<?= urlencode($code) ?>" class="text-decoration-none d-block h-100">
-                    <div class="p-2 rounded-3 border bg-white h-100 transition-all <?= ($code === 'polish_return') ? 'border-primary-subtle' : '' ?>" style="border-left: 3px solid <?= $d['color'] ?> !important;">
+                    <div class="p-2 rounded-3 border bg-white h-100 transition-all <?= ($code === 'polish_return') ? 'border-primary-subtle' : '' ?>" title="<?= e($d['name']) ?>" style="border-left: 3px solid <?= $d['color'] ?> !important;">
                         <div class="d-flex align-items-center justify-content-between mb-1 gap-1">
-                            <div class="d-flex align-items-center gap-1 text-truncate">
-                                <div class="rounded-2 d-flex align-items-center justify-content-center"
-                                     style="width: 24px; height: 24px; background: <?= $d['bg'] ?>; color: <?= $d['color'] ?>; flex-shrink: 0;">
-                                    <?= svg_icon($d['icon'], '', 12) ?>
-                                </div>
-                                <strong class="text-dark text-truncate" style="font-size: 0.76rem;"><?= e($d['name']) ?></strong>
+                            <div class="rounded-2 d-flex align-items-center justify-content-center"
+                                 style="width: 24px; height: 24px; background: <?= $d['bg'] ?>; color: <?= $d['color'] ?>; flex-shrink: 0;">
+                                <?= svg_icon($d['icon'], '', 12) ?>
                             </div>
                             <span class="finora-pill font-mono px-1 py-0" style="background: <?= $d['bg'] ?>; color: <?= $d['color'] ?>; font-size: 0.65rem;"><?= $pct ?>%</span>
                         </div>
+                        <strong class="text-dark d-block text-truncate mb-1" style="max-width: 112px; font-size: 0.72rem;"><?= e($d['name']) ?></strong>
                         <div class="d-flex justify-content-between align-items-baseline pt-1 border-top border-light-subtle">
                             <span class="text-muted font-mono" style="font-size: 0.70rem;"><?= $st['pcs'] ?> Pcs</span>
                             <strong class="font-mono fw-bold" style="color: <?= $d['color'] ?> !important; font-size: 0.88rem;"><?= format_carat($st['weight']) ?></strong>
@@ -326,7 +343,7 @@ $search = trim((string)($_GET['search'] ?? ''));
                                                         <td class="text-end pe-4 text-nowrap">
                                                             <div class="d-inline-flex align-items-center gap-1.5">
                                                                 <button type="button" class="btn btn-sm rounded-pill px-2.5 py-1 fw-semibold d-inline-flex align-items-center gap-1 shadow-none bg-primary-subtle text-primary border-0" style="font-size: 0.76rem;"
-                                                                        onclick='openQuickStageModal(<?= json_encode(["id" => (int)$pkt["id"], "packet_no" => $pkt["packet_no"] ?: ($pkt["diamond_no"] ?: "#" . $pkt["id"]), "barcode" => $pkt["barcode"] ?? "", "weight" => (float)($pkt["cur_wt"] ?? $pkt["weight"]), "stage" => $pkt["current_stage"], "location" => $pkt["current_location"] ?: "Surat", "party_id" => (int)($pkt["assigned_party_id"] ?? 0)], JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) ?>)'>
+                                                                        onclick='openQuickStageModal(<?= json_encode(["id" => (int)$pkt["id"], "packet_no" => $pkt["packet_no"] ?: ($pkt["diamond_no"] ?: "#" . $pkt["id"]), "diamond_no" => (string)($pkt["diamond_no"] ?? ""), "barcode" => $pkt["barcode"] ?? "", "weight" => (float)($pkt["cur_wt"] ?? $pkt["weight"]), "stage" => $pkt["current_stage"], "location" => $pkt["current_location"] ?: "Surat", "party_id" => (int)($pkt["assigned_party_id"] ?? 0), "previous_factory_id" => (int)($pkt["previous_factory_id"] ?? 0), "previous_factory_name" => (string)($pkt["previous_factory_name"] ?? "")], JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) ?>)'>
                                                                     <?= svg_icon('arrows-split-up-and-left', '', 12) ?><span>સ્ટેજ અપડેટ</span>
                                                                 </button>
                                                                 <button type="button" class="btn btn-sm rounded-pill px-2.5 py-1 fw-semibold d-inline-flex align-items-center gap-1 shadow-none bg-light text-secondary border" style="font-size: 0.76rem;" onclick="openDiamondHistoryModal(<?= (int)$pkt['id'] ?>)">

@@ -11,7 +11,7 @@ declare(strict_types=1);
 
 if (!isset($modalParties)) {
     $pdoModal = $pdo ?? getDbConnection();
-    $modalParties = $pdoModal->query("SELECT id, party_name, party_type, city FROM parties WHERE (status != 'blocked' OR status IS NULL) ORDER BY party_name ASC")->fetchAll(PDO::FETCH_ASSOC);
+    $modalParties = $pdoModal->query("SELECT id, party_name, party_type, roles, city FROM parties WHERE (status != 'blocked' OR status IS NULL) ORDER BY party_name ASC")->fetchAll(PDO::FETCH_ASSOC);
 }
 
 if (!isset($modalStagesList)) {
@@ -63,7 +63,7 @@ if (!$hasPolishReturnInModal) {
                     <div class="kpi-icon-tile kpi-icon-blue" style="width: 36px; height: 36px; border-radius: 10px;">
                         <?= svg_icon('arrows-split-up-and-left', '', 18) ?>
                     </div>
-                    <h6 class="modal-title fw-bold mb-0 text-dark" id="quickStageModalLabel">સ્ટેજ & કારખાનું ટ્રાન્સફર</h6>
+                    <h6 class="modal-title fw-bold mb-0 text-dark" id="quickStageModalLabel">સ્ટેજ ટ્રાન્સફર</h6>
                 </div>
                 <button type="button" class="btn-close shadow-none" data-bs-dismiss="modal" aria-label="Close"></button>
             </div>
@@ -83,7 +83,10 @@ if (!$hasPolishReturnInModal) {
                         <span class="text-secondary small d-block">હાજર વજન</span>
                         <div class="font-mono fw-bold text-success d-flex align-items-center justify-content-center gap-1 mt-0.5" style="font-size: 1.15rem;">
                             <?= svg_icon('gem', 'text-success', 15) ?>
-                            <span id="qmodal_weight">0.000 ct</span>
+                            <input type="number" id="qmodal_weight_input" class="form-control form-control-sm text-end font-mono fw-bold text-success bg-light"
+                                   style="width: 95px; cursor: not-allowed;" step="0.001" min="0.001" value="" readonly disabled
+                                   title="હાજર વજન બદલી શકાશે નહીં">
+                            <span id="qmodal_weight" class="d-none">0.000 ct</span>
                         </div>
                     </div>
                     <div class="text-end">
@@ -97,6 +100,8 @@ if (!$hasPolishReturnInModal) {
                 <form id="quickStageModalForm" onsubmit="event.preventDefault(); submitQuickStageUpdate();">
                     <input type="hidden" id="qmodal_packet_id" value="0">
                     <input type="hidden" id="qmodal_packet_ids" value="">
+
+                    <input type="hidden" id="qmodal_current_stage" value="">
                     <input type="hidden" id="qmodal_csrf" value="<?= get_csrf_token() ?>">
                     <input type="hidden" id="qmodal_party_select" value="">
                     <input type="hidden" id="qmodal_current_mode" value="transfer">
@@ -134,16 +139,51 @@ if (!$hasPolishReturnInModal) {
                             <span>ટાર્ગેટ સ્ટેજ *</span>
                         </label>
                         <select id="qmodal_target_stage" class="form-select fw-semibold text-dark" required onchange="onQuickModalStageChange(this.value)">
-                            <option value="__NEXT__">→ આગળનું સ્ટેજ (Auto Next Stage)</option>
                             <?php foreach ($modalStagesList as $idx => $stg): ?>
-                                <option value="<?= e($stg['stage_code']) ?>">
-                                    <?= ($idx + 1) ?>. <?= e($stg['stage_name']) ?> — (<?= e(($stg['default_location'] ?? '') ?: 'In House') ?>)
+                                <option value="<?= e($stg['stage_code']) ?>" data-party-role="<?= e(get_processing_stage_party_role($stg) ?? '') ?>">
+                                    <?= ($idx + 1) ?>. <?= e($stg['stage_name']) ?><?= (!empty($stg['default_location']) && $stg['default_location'] !== 'In House') ? ' (' . e($stg['default_location']) . ')' : '' ?>
                                 </option>
                             <?php endforeach; ?>
                             <option value="reassort" id="qmodal_opt_reassort" class="text-warning-emphasis fw-bold bg-warning-subtle" style="display: none;">
-                                ⚡ Re-Assort કરો (નવો લોટ પાડો &amp; જૂની કાપનમાંથી એક્ઝિટ)
+                                ⚡ Re-Assort (નવો લોટ)
                             </option>
                         </select>
+                    </div>
+
+                    <!-- Predicted Shape Wrap (Visible when target is Factory or current is Sarin) -->
+                    <div class="mb-3" id="qmodal_shape_wrap" style="display: none;">
+                        <label class="form-label fw-bold text-dark mb-1.5 d-flex align-items-center gap-1.5">
+                            <?= svg_icon('gem', 'text-primary', 15) ?>
+                            <span>આકાર (Shape)</span>
+                        </label>
+                        <select id="qmodal_predicted_shape" class="form-select fw-semibold text-dark">
+                            <option value="Round" selected>Round Brilliant</option>
+                            <option value="Princess">Princess</option>
+                            <option value="Emerald">Emerald</option>
+                            <option value="Oval">Oval</option>
+                            <option value="Pear">Pear</option>
+                            <option value="Marquise">Marquise</option>
+                            <option value="Cushion">Cushion</option>
+                        </select>
+                    </div>
+
+                    <!-- Polish Weight Field (Editable when moving Factory to Polish / Boil / Polish Stock) -->
+                    <div class="mb-3" id="qmodal_polish_weight_wrap" style="display: none;">
+                        <div class="p-3 rounded-4 border bg-success-subtle border-success-subtle">
+                            <label class="form-label fw-bold text-dark mb-1.5 d-flex align-items-center justify-content-between">
+                                <span class="d-flex align-items-center gap-1.5 text-success">
+                                    <?= svg_icon('gem', 'text-success', 16) ?>
+                                    <span>પોલિશ વજન (Polish Weight) *</span>
+                                </span>
+                                <span class="small text-muted font-mono" id="qmodal_predicted_wt_hint" style="font-size: 0.74rem;"></span>
+                            </label>
+                            <div class="input-group input-group-sm">
+                                <input type="number" id="qmodal_polish_weight_input" class="form-control fw-bold font-mono text-success text-end"
+                                       style="font-size: 1.05rem;" step="0.001" min="0.001" placeholder="0.000">
+                                <span class="input-group-text font-mono fw-bold bg-white text-success">ct</span>
+                            </div>
+                            <div class="form-text text-muted mt-1" style="font-size: 0.72rem;">ફેક્ટરીમાંથી તૈયાર થયેલ હીરાનું આખરી પોલિશ વજન (Polish Weight)</div>
+                        </div>
                     </div>
 
                     <!-- Re-Assort Box -->
@@ -175,6 +215,14 @@ if (!$hasPolishReturnInModal) {
                             <label class="form-check-label small fw-semibold text-dark" for="qmodal_go_to_assort">
                                 સેવ કર્યા બાદ તરત જ <strong>Assort (ભાગ પાડવા)</strong> પેજ ખોલો
                             </label>
+                        </div>
+                    </div>
+
+                    <!-- Repairing Polished Notice Banner -->
+                    <div id="qmodal_repairing_notice" class="p-2.5 rounded-3 border border-primary-subtle bg-primary-subtle mb-3 text-primary small d-flex align-items-center gap-2" style="display: none;">
+                        <?= svg_icon('circle-info', 'text-primary flex-shrink-0', 16) ?>
+                        <div>
+                            <strong>રીપેરિંગ પોલિશ:</strong> હીરો જે કારખાનામાં ગયો હતો તે જ કારખાનાને <strong>આપોઆપ એસાઇન થશે</strong> અને તેનો <strong>કોઈ વધારાનો ચાર્જ થશે નહીં (₹0.00)</strong>.
                         </div>
                     </div>
 
@@ -216,11 +264,13 @@ if (!$hasPolishReturnInModal) {
                             </div>
 
                             <?php foreach ($modalParties as $pt): 
+                                $partyRoles = get_party_processing_roles($pt);
                                 $ptType = $pt['party_type'] ?? 'party';
                                 $ptTypeBadge = match($ptType) {
                                     'outsource_factory' => 'કારખાનું',
                                     'outsource_ls'      => 'LS',
                                     'outsource_galaxy'  => 'Galaxy',
+                                    'outsource_sarin'   => 'Sarin',
                                     'broker'            => 'દલાલ',
                                     'lab_gia'           => 'GIA Lab',
                                     default             => 'પાર્ટી'
@@ -229,6 +279,7 @@ if (!$hasPolishReturnInModal) {
                                     'outsource_factory' => 'avatar-factory',
                                     'outsource_ls'      => 'avatar-ls',
                                     'outsource_galaxy'  => 'avatar-galaxy',
+                                    'outsource_sarin'   => 'avatar-sarin',
                                     'broker'            => 'avatar-broker',
                                     'lab_gia'           => 'avatar-lab',
                                     default             => 'avatar-party'
@@ -237,13 +288,14 @@ if (!$hasPolishReturnInModal) {
                                     'outsource_factory' => 'industry',
                                     'outsource_ls'      => 'bolt',
                                     'outsource_galaxy'  => 'atom',
+                                    'outsource_sarin'   => 'compass-drafting',
                                     'broker'            => 'handshake',
                                     'lab_gia'           => 'certificate',
                                     default             => 'user'
                                 };
                                 $cityText = !empty($pt['city']) ? $pt['city'] : 'Surat';
                             ?>
-                                <div class="qmodal-party-item" data-party-id="<?= (int)$pt['id'] ?>" data-party-name="<?= e($pt['party_name']) ?>" data-city="<?= e($cityText) ?>" onclick="selectQuickParty(this)"
+                                <div class="qmodal-party-item" data-party-id="<?= (int)$pt['id'] ?>" data-party-name="<?= e($pt['party_name']) ?>" data-party-roles="<?= e('|' . implode('|', $partyRoles) . '|') ?>" data-city="<?= e($cityText) ?>" onclick="selectQuickParty(this)"
                                      style="display: flex !important; flex-direction: row !important; align-items: center !important; gap: 10px !important; padding: 8px 12px !important; border-radius: 8px !important; border: 1.5px solid #e2e8f0 !important; background: #ffffff !important; cursor: pointer !important;">
                                     <div class="party-avatar <?= $avatarClass ?>" style="width: 32px !important; height: 32px !important; min-width: 32px !important; border-radius: 7px !important; display: inline-flex !important; align-items: center !important; justify-content: center !important; flex-shrink: 0 !important;"><?= svg_icon($avatarIcon, '', 14) ?></div>
                                     <div class="party-info" style="flex: 1 1 auto !important; min-width: 0 !important;">
@@ -264,8 +316,38 @@ if (!$hasPolishReturnInModal) {
                         </div>
                     </div>
 
+                    <div class="mb-3" id="qmodal_factory_type_wrap" style="display:none;">
+                        <label for="qmodal_factory_type" class="form-label small fw-bold text-muted mb-1">કારખાનાનો ભાવ પ્રકાર</label>
+                        <div id="qmodal_factory_type" class="d-flex flex-wrap gap-2">
+                            <label class="finora-radio-card px-3 py-2 border rounded-pill">
+                                <input type="radio" name="qmodal_factory_type" value="scap" class="form-check-input me-1"> SCAP
+                            </label>
+                            <label class="finora-radio-card px-3 py-2 border rounded-pill">
+                                <input type="radio" name="qmodal_factory_type" value="coating" class="form-check-input me-1"> Coating
+                            </label>
+                            <label class="finora-radio-card px-3 py-2 border rounded-pill">
+                                <input type="radio" name="qmodal_factory_type" value="normal" class="form-check-input me-1"> Normal
+                            </label>
+                        </div>
+                    </div>
+
+                    <div class="mb-3" id="qmodal_polish_billing_wrap" style="display:none;">
+                        <label class="form-label small fw-bold text-muted mb-1">Polish ભાવ પ્રકાર</label>
+                        <div class="d-flex flex-wrap gap-2">
+                            <label class="px-3 py-2 border rounded-pill">
+                                <input type="radio" name="qmodal_polish_billing_type" value="scap" class="form-check-input me-1"> Pcs Wise
+                            </label>
+                            <label class="px-3 py-2 border rounded-pill">
+                                <input type="radio" name="qmodal_polish_billing_type" value="coating" class="form-check-input me-1"> Coating
+                            </label>
+                            <label class="px-3 py-2 border rounded-pill">
+                                <input type="radio" name="qmodal_polish_billing_type" value="normal" class="form-check-input me-1"> Normal
+                            </label>
+                        </div>
+                    </div>
+
                     <div class="row g-2 mb-1">
-                        <div class="col-sm-6" id="qmodal_location_col">
+                        <div class="col-sm-4" id="qmodal_location_col">
                             <label class="form-label small fw-bold text-muted mb-1 d-flex align-items-center gap-1">
                                 <?= svg_icon('location-dot', 'text-danger', 14) ?>
                                 <span>સ્થળ</span>
@@ -279,7 +361,7 @@ if (!$hasPolishReturnInModal) {
                                 <option value="GIA">GIA Laboratory</option>
                             </select>
                         </div>
-                        <div class="col-sm-6">
+                        <div class="col-sm-8">
                             <label class="form-label small fw-bold text-muted mb-1 d-flex align-items-center gap-1">
                                 <?= svg_icon('comment-dots', 'text-secondary', 14) ?>
                                 <span>નોંધ</span>
@@ -304,6 +386,10 @@ if (!$hasPolishReturnInModal) {
                 </div>
                 <div class="d-flex align-items-center gap-2 ms-auto">
                     <button type="button" class="btn btn-sm btn-light border rounded-pill px-3" data-bs-dismiss="modal">રદ કરો</button>
+                    <button type="button" id="qmodal_undo_stage_btn" class="btn btn-sm btn-outline-danger rounded-pill px-3" onclick="undoLastPacketStage()">
+                        <?= svg_icon('rotate-left', '', 14) ?>
+                        <span>છેલ્લું સ્ટેજ Undo</span>
+                    </button>
                     <button type="button" id="qmodal_submit_btn" class="btn btn-sm btn-primary rounded-pill px-3" onclick="submitQuickStageUpdate()">
                         <?= svg_icon('check', '', 14) ?>
                         <span>સેવ કરો</span>
@@ -327,8 +413,15 @@ if (!$hasPolishReturnInModal) {
             </div>
         </div>
         <div class="d-flex flex-wrap align-items-center gap-2">
-            <button type="button" class="btn btn-sm rounded-pill bg-primary-subtle text-primary fw-semibold border-0 px-3" onclick="instantNextFromSelection()">
-                <?= svg_icon('arrow-right', 'me-1', 13) ?>નેક્સ્ટ સ્ટેજ
+            <input type="date"
+                   id="bulk_bar_return_date"
+                   class="form-control form-control-sm font-mono"
+                   style="width: 145px;"
+                   title="સિલેક્ટેડ પેકેટની રિટર્ન તારીખ">
+            <button type="button"
+                    class="btn btn-sm btn-success rounded-pill fw-semibold px-3"
+                    onclick="saveSelectedReturnDates()">
+                <?= svg_icon('check', 'me-1', 13) ?>Date Save
             </button>
             <button type="button" class="btn btn-sm btn-primary rounded-pill fw-semibold px-3" onclick="openBulkModalFromSelection()">
                 <?= svg_icon('arrows-split-up-and-left', 'me-1', 13) ?>સ્ટેજ &amp; કારખાનું પસંદ કરો
@@ -411,6 +504,7 @@ if (!$hasPolishReturnInModal) {
 .party-avatar.avatar-factory { background: #e0f2fe !important; color: #0284c7 !important; }
 .party-avatar.avatar-ls      { background: #fef3c7 !important; color: #d97706 !important; }
 .party-avatar.avatar-galaxy  { background: #ccfbf1 !important; color: #0d9488 !important; }
+.party-avatar.avatar-sarin   { background: #ede9fe !important; color: #7c3aed !important; }
 .party-avatar.avatar-broker  { background: #f3e8ff !important; color: #9333ea !important; }
 .party-avatar.avatar-lab     { background: #e0e7ff !important; color: #4f46e5 !important; }
 .party-avatar.avatar-party   { background: #dcfce7 !important; color: #16a34a !important; }
@@ -446,6 +540,7 @@ if (!$hasPolishReturnInModal) {
 .badge-type.avatar-factory   { background: #f0f9ff !important; color: #0369a1 !important; border: 1px solid #bae6fd !important; }
 .badge-type.avatar-ls        { background: #fffbeb !important; color: #b45309 !important; border: 1px solid #fde68a !important; }
 .badge-type.avatar-galaxy    { background: #f0fdfa !important; color: #0f766e !important; border: 1px solid #99f6e4 !important; }
+.badge-type.avatar-sarin     { background: #f5f3ff !important; color: #6d28d9 !important; border: 1px solid #ddd6fe !important; }
 .badge-type.avatar-broker    { background: #faf5ff !important; color: #7e22ce !important; border: 1px solid #e9d5ff !important; }
 .badge-type.avatar-lab       { background: #eef2ff !important; color: #4338ca !important; border: 1px solid #c7d2fe !important; }
 .badge-type.avatar-party     { background: #f0fdf4 !important; color: #15803d !important; border: 1px solid #bbf7d0 !important; }
@@ -466,6 +561,9 @@ if (!$hasPolishReturnInModal) {
     max-width: 96vw;
     box-shadow: 0 12px 35px rgba(37, 99, 235, 0.16) !important;
 }
+body.erp-fullscreen-panel-active .bulk-stage-sticky-bar {
+    z-index: 2100 !important;
+}
 </style>
 
 <script>
@@ -473,13 +571,9 @@ if (!$hasPolishReturnInModal) {
 function selectQuickParty(el) {
     if (!el) return;
 
-    // Remove active from all items
     document.querySelectorAll('#qmodal_party_list .qmodal-party-item').forEach(item => {
-        item.classList.remove('active');
+        setQuickPartyActiveState(item, item === el);
     });
-
-    // Mark clicked item active
-    el.classList.add('active');
 
     // Update hidden input
     const partyId = el.getAttribute('data-party-id') || '';
@@ -497,6 +591,65 @@ function selectQuickParty(el) {
                 }
             }
         }
+    }
+    updateQuickFactoryTypeFromRanges();
+}
+
+function syncQuickModalWeightInput(input) {
+    const weight = parseFloat(input?.value || '0') || 0;
+    const text = document.getElementById('qmodal_weight');
+    if (text) text.textContent = weight.toFixed(3) + ' ct';
+    updateQuickFactoryTypeFromRanges();
+}
+
+function updateQuickFactoryTypeFromRanges() {
+    const targetSelect = document.getElementById('qmodal_target_stage');
+    const targetRole = targetSelect?.selectedOptions[0]?.getAttribute('data-party-role') || '';
+    const targetCode = String(targetSelect?.value || '').toLowerCase();
+    const partyId = document.getElementById('qmodal_party_select')?.value || '0';
+    const radioWrap = document.getElementById('qmodal_factory_type');
+    if (!radioWrap || targetCode !== 'polished' || targetRole !== 'outsource_factory' || parseInt(partyId, 10) <= 0) return;
+
+    const weightInput = document.getElementById('qmodal_weight_input');
+    const weight = parseFloat(weightInput?.value || '0') || 0;
+
+    fetch(`<?= BASE_URL ?>/ajax/factory_price_list.php?party_id=${encodeURIComponent(partyId)}&weight=${encodeURIComponent(weight.toFixed(3))}`)
+        .then(res => res.json())
+        .then(data => {
+            if (!data.success) return;
+            const matched = Array.isArray(data.matched_types) ? data.matched_types : [];
+            const radios = Array.from(radioWrap.querySelectorAll('input[type="radio"]'));
+            radios.forEach(radio => {
+                radio.closest('label').style.display =
+                    matched.length === 0 || matched.includes(radio.value) ? '' : 'none';
+            });
+
+            const currentValue = radioWrap.querySelector('input[type="radio"]:checked')?.value || '';
+            if (data.auto_type) {
+                const radio = radioWrap.querySelector(`input[value="${data.auto_type}"]`);
+                if (radio) radio.checked = true;
+            } else if (!matched.includes(currentValue)) {
+                radios.forEach(radio => { radio.checked = false; });
+            }
+        })
+        .catch(() => {});
+}
+
+function setQuickPartyActiveState(item, active) {
+    if (!item) return;
+    item.classList.toggle('active', active);
+    item.style.setProperty('border', active ? '1.5px solid #2563eb' : '1.5px solid #e2e8f0', 'important');
+    item.style.setProperty('background', active ? '#eff6ff' : '#ffffff', 'important');
+    item.setAttribute('aria-pressed', active ? 'true' : 'false');
+    const check = item.querySelector('.party-check');
+    if (check) {
+        check.style.setProperty('color', active ? '#2563eb' : '#cbd5e1', 'important');
+        check.style.setProperty('transform', active ? 'scale(1.1)' : 'scale(1)', 'important');
+    }
+    const name = item.querySelector('.party-name');
+    if (name) {
+        name.style.setProperty('color', active ? '#1d4ed8' : '#1e293b', 'important');
+        name.style.setProperty('font-weight', active ? '700' : '600', 'important');
     }
 }
 
@@ -517,17 +670,28 @@ function filterQuickParties(query) {
     const counter = document.getElementById('qmodal_party_count');
     const emptyState = document.getElementById('qmodal_party_empty');
     const items = document.querySelectorAll('#qmodal_party_list .qmodal-party-item');
+    const targetSelect = document.getElementById('qmodal_target_stage');
+    const targetRole = targetSelect?.selectedOptions[0]?.getAttribute('data-party-role') || '';
 
     if (clearBtn) {
         clearBtn.style.display = q ? 'block' : 'none';
     }
 
     let matchCount = 0;
+    let partyMatchCount = 0;
     items.forEach(item => {
         const partyId = item.getAttribute('data-party-id');
+        const partyRoles = (item.getAttribute('data-party-roles') || '').split('|');
+        const roleMatches = targetRole ? (partyId && partyRoles.includes(targetRole)) : true;
+
+        if (!roleMatches) {
+            item.style.setProperty('display', 'none', 'important');
+            return;
+        }
+
         // Always show in-house if query is empty
         if (!partyId && !q) {
-            item.style.display = 'flex';
+            item.style.setProperty('display', 'flex', 'important');
             matchCount++;
             return;
         }
@@ -537,8 +701,11 @@ function filterQuickParties(query) {
         const text = item.textContent.toLowerCase();
 
         const matches = name.includes(q) || city.includes(q) || text.includes(q);
-        item.style.display = matches ? 'flex' : 'none';
-        if (matches) matchCount++;
+        item.style.setProperty('display', matches ? 'flex' : 'none', 'important');
+        if (matches) {
+            matchCount++;
+            if (partyId) partyMatchCount++;
+        }
     });
 
     if (emptyState) {
@@ -552,7 +719,7 @@ function filterQuickParties(query) {
             counter.style.color = matchCount > 0 ? '#2563eb' : '#b91c1c';
             counter.style.borderColor = matchCount > 0 ? '#bfdbfe' : '#fca5a5';
         } else {
-            counter.textContent = (items.length - 1) + ' કારખાના/પાર્ટી';
+            counter.textContent = partyMatchCount + ' કારખાના/પાર્ટી';
             counter.style.background = '#eff6ff';
             counter.style.color = '#2563eb';
             counter.style.borderColor = '#bfdbfe';
@@ -561,31 +728,58 @@ function filterQuickParties(query) {
 }
 
 function selectQuickModalPartyById(targetPartyId) {
-    let partySelected = false;
-    document.querySelectorAll('#qmodal_party_list .qmodal-party-item').forEach(item => {
-        const pId = item.getAttribute('data-party-id') || '';
-        if (pId === targetPartyId) {
-            item.classList.add('active');
-            partySelected = true;
-            item.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-        } else {
-            item.classList.remove('active');
-        }
-    });
-    if (!partySelected) {
-        const firstItem = document.querySelector('#qmodal_party_list .qmodal-party-item');
-        if (firstItem) firstItem.classList.add('active');
-        document.getElementById('qmodal_party_select').value = '';
-    } else {
-        document.getElementById('qmodal_party_select').value = targetPartyId;
+    const visibleItems = Array.from(document.querySelectorAll('#qmodal_party_list .qmodal-party-item'))
+        .filter(item => item.style.display !== 'none');
+
+    let matchedItem = null;
+    const targetSelect = document.getElementById('qmodal_target_stage');
+    const targetRole = targetSelect?.selectedOptions[0]?.getAttribute('data-party-role') || '';
+
+    if (targetPartyId !== '' && targetPartyId !== null && targetPartyId !== undefined) {
+        matchedItem = visibleItems.find(item => (item.getAttribute('data-party-id') || '') === String(targetPartyId));
     }
+
+    if (!matchedItem && visibleItems.length > 0) {
+        // If stage requires an outsource party role, prefer first visible party with valid id
+        if (targetRole) {
+            matchedItem = visibleItems.find(item => (item.getAttribute('data-party-id') || '') !== '') || visibleItems[0];
+        } else {
+            matchedItem = visibleItems[0];
+        }
+    }
+
+    document.querySelectorAll('#qmodal_party_list .qmodal-party-item').forEach(item => {
+        setQuickPartyActiveState(item, item === matchedItem);
+    });
+
+    if (matchedItem) {
+        const pId = matchedItem.getAttribute('data-party-id') || '';
+        document.getElementById('qmodal_party_select').value = pId;
+        matchedItem.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+
+        const city = matchedItem.getAttribute('data-city');
+        if (city) {
+            const locSelect = document.getElementById('qmodal_location');
+            if (locSelect) {
+                for (let i = 0; i < locSelect.options.length; i++) {
+                    if (locSelect.options[i].value.toLowerCase() === city.toLowerCase()) {
+                        locSelect.selectedIndex = i;
+                        break;
+                    }
+                }
+            }
+        }
+    } else {
+        document.getElementById('qmodal_party_select').value = '';
+    }
+    updateQuickFactoryTypeFromRanges();
 }
 
-function selectQuickModalStageByCur(curStage, forceAutoNext) {
+function selectQuickModalStageByCur(curStage, forceExplicitStage) {
     const targetSelect = document.getElementById('qmodal_target_stage');
     if (!targetSelect) return;
-    if (forceAutoNext) {
-        targetSelect.value = '__NEXT__';
+    if (forceExplicitStage) {
+        targetSelect.selectedIndex = 0;
         return;
     }
     const cleanCur = String(curStage || '').toLowerCase().trim();
@@ -619,13 +813,13 @@ function selectQuickModalStageByCur(curStage, forceAutoNext) {
     let found = false;
     for (let i = 0; i < targetSelect.options.length; i++) {
         if (targetSelect.options[i].value === cleanCur || targetSelect.options[i].value === normStage) {
-            targetSelect.selectedIndex = (i + 1 < targetSelect.options.length) ? (i + 1) : i;
+            targetSelect.selectedIndex = i;
             found = true;
             break;
         }
     }
     if (!found && targetSelect.options.length > 0) {
-        targetSelect.value = '__NEXT__';
+        targetSelect.selectedIndex = 0;
     }
 }
 
@@ -744,7 +938,7 @@ function setQuickModalMode(mode) {
         if (reassortBox) reassortBox.style.display = 'none';
 
         if (targetSelect && targetSelect.value === 'reassort') {
-            targetSelect.value = '__NEXT__';
+            targetSelect.selectedIndex = 0;
         }
 
         if (submitBtn) {
@@ -760,6 +954,61 @@ function onQuickModalStageChange(val) {
     } else {
         setQuickModalMode('transfer');
     }
+
+    const targetSelect = document.getElementById('qmodal_target_stage');
+    const targetRole = targetSelect?.selectedOptions[0]?.getAttribute('data-party-role') || '';
+    const targetCode = String(val || '').toLowerCase();
+    const currentStage = String(document.getElementById('qmodal_current_stage')?.value || '').trim().toLowerCase();
+    const isRepairing = targetCode === 'repairing';
+    const repNotice = document.getElementById('qmodal_repairing_notice');
+    if (repNotice) repNotice.style.display = isRepairing ? 'flex' : 'none';
+
+    const polishBillingWrap = document.getElementById('qmodal_polish_billing_wrap');
+    const showPolishBilling = currentStage === 'polished'
+        && ['boil', 'weekly_boil', 'boil_polish'].includes(targetCode);
+    if (polishBillingWrap) polishBillingWrap.style.display = showPolishBilling ? 'block' : 'none';
+    const factoryTypeWrap = document.getElementById('qmodal_factory_type_wrap');
+    const factoryTypeSelect = document.getElementById('qmodal_factory_type');
+    const showFactoryType = targetCode === 'polished'
+        && val !== 'reassort'
+        && targetRole === 'outsource_factory';
+    if (factoryTypeWrap) factoryTypeWrap.style.display = showFactoryType ? 'block' : 'none';
+    if (factoryTypeSelect) factoryTypeSelect.required = false;
+
+    // Show/Hide Predicted Shape (Visible when target is Factory or coming from Sarin)
+    const shapeWrap = document.getElementById('qmodal_shape_wrap');
+    if (shapeWrap) {
+        const showShape = (targetCode === 'factory' || currentStage === 'sarin');
+        shapeWrap.style.display = showShape ? 'block' : 'none';
+    }
+
+    // Show/Hide Polish Weight (Visible when coming from Factory or moving into Polish / Boiling / Stock)
+    const isFromFactoryToPolish = (currentStage === 'factory' || currentStage === 'polishing' || currentStage === 'mfg')
+        || ['polished', 'boil', 'weekly_boil', 'boil_polish', 'polish_return', 'polish_stock'].includes(targetCode);
+    const polishWtWrap = document.getElementById('qmodal_polish_weight_wrap');
+    if (polishWtWrap) {
+        polishWtWrap.style.display = (isFromFactoryToPolish && targetCode !== 'reassort') ? 'block' : 'none';
+    }
+
+    const searchInput = document.getElementById('qmodal_party_search');
+    filterQuickParties(searchInput ? searchInput.value : '');
+
+    if (isRepairing && window._currentQuickPacket && window._currentQuickPacket.previous_factory_id) {
+        selectQuickModalPartyById(String(window._currentQuickPacket.previous_factory_id));
+    } else {
+        // Ensure a valid visible party is selected for the target stage
+        const curPartyId = document.getElementById('qmodal_party_select')?.value || '';
+        const activeParty = document.querySelector('#qmodal_party_list .qmodal-party-item.active');
+        const activePartyRoles = (activeParty?.getAttribute('data-party-roles') || '').split('|');
+        const activeIsValid = activeParty && activeParty.style.display !== 'none'
+            && (!targetRole || ((activeParty.getAttribute('data-party-id') || '') !== '' && activePartyRoles.includes(targetRole)));
+
+        if (!activeIsValid) {
+            selectQuickModalPartyById('');
+        } else {
+            updateQuickFactoryTypeFromRanges();
+        }
+    }
 }
 
 // Helper: Check if a stage represents Boil Return
@@ -769,17 +1018,48 @@ function isBoilReturnStage(st) {
     return ['boil', 'boil_return', 'polish_return', 'boil_polish', 'weekly_boil'].includes(s);
 }
 
+
 // Open Quick Stage & Factory Transfer Modal (Single Packet)
 function openQuickStageModal(pkt, initialMode = 'transfer') {
     if (!pkt || !pkt.id) return;
+    window._currentQuickPacket = pkt;
+    const presentInput = document.querySelector(`input[name="packet_present_weights[${pkt.id}]"]`);
+    if (presentInput) {
+        const editedWeight = parseFloat(presentInput.value || '0') || 0;
+        if (editedWeight > 0) pkt.Wt = editedWeight;
+    }
 
+    document.querySelectorAll('#qmodal_factory_type input[type="radio"]').forEach(radio => { radio.checked = false; });
     document.getElementById('qmodal_packet_id').value = pkt.id;
     document.getElementById('qmodal_packet_ids').value = '';
     document.getElementById('qmodal_packet_no').innerHTML = (window.svgIcon ? window.svgIcon('gem', 'text-primary', 15) : '') + ' ' + escapeHtml(pkt.packet_no || ('#' + pkt.id));
     document.getElementById('qmodal_barcode').textContent = pkt.barcode || '';
-    document.getElementById('qmodal_weight').textContent = (parseFloat(pkt.weight) || 0).toFixed(3) + ' ct';
+    document.getElementById('qmodal_weight_input').value = (parseFloat(pkt.Wt || pkt.weight) || 0).toFixed(3);
+    document.getElementById('qmodal_weight').textContent = (parseFloat(pkt.Wt || pkt.weight) || 0).toFixed(3) + ' ct';
+    updateQuickFactoryTypeFromRanges();
+
+    const curStage = String(pkt.stage || 'galaxy').toLowerCase();
+    const tablePolishInput = document.querySelector(`input[name="packet_polish_weights[${pkt.id}]"]`);
+
+    // Populate Polish Weight input and hint
+    const polInput = document.getElementById('qmodal_polish_weight_input');
+    const hintEl = document.getElementById('qmodal_predicted_wt_hint');
+    const predWt = parseFloat(pkt.predicted_polish_weight || '0') || 0;
+    const curPolWt = parseFloat(pkt.polish_weight || '0') || 0;
+    const curPktWt = parseFloat(pkt.Wt || pkt.weight || '0') || 0;
+    if (polInput) {
+        polInput.value = tablePolishInput
+            ? tablePolishInput.value
+            : (curPolWt > 0
+                ? curPolWt.toFixed(3)
+                : (curStage === 'polished' ? '' : (predWt > 0 ? predWt.toFixed(3) : (curPktWt > 0 ? curPktWt.toFixed(3) : ''))));
+    }
+    if (hintEl) {
+        hintEl.textContent = predWt > 0 ? `(અંદાજિત: ${predWt.toFixed(3)} ct)` : '';
+    }
     
-    const curStage = pkt.stage || 'galaxy';
+    document.getElementById('qmodal_current_stage').value = String(curStage).toLowerCase();
+    document.querySelectorAll('#qmodal_polish_billing_wrap input[type="radio"]').forEach(radio => { radio.checked = false; });
     const stageBadge = document.getElementById('qmodal_cur_stage_badge');
     if (stageBadge) {
         stageBadge.textContent = curStage.toUpperCase().replace('_', ' ');
@@ -807,7 +1087,7 @@ function openQuickStageModal(pkt, initialMode = 'transfer') {
 
     const searchInput = document.getElementById('qmodal_party_search');
     if (searchInput) searchInput.value = '';
-    filterQuickParties('');
+    onQuickModalStageChange(document.getElementById('qmodal_target_stage').value);
 
     selectQuickModalPartyById(pkt.party_id ? String(pkt.party_id) : '');
 
@@ -826,8 +1106,17 @@ function openQuickStageModal(pkt, initialMode = 'transfer') {
     }
 
     document.getElementById('qmodal_remarks').value = '';
+    const shapeSelect = document.getElementById('qmodal_predicted_shape');
+    if (shapeSelect) {
+        shapeSelect.value = pkt.expected_shape || 'Round';
+    }
     const singleActions = document.getElementById('qmodal_single_actions');
-    if (singleActions) singleActions.style.display = 'flex';
+    if (singleActions) {
+        singleActions.classList.remove('d-none');
+        singleActions.classList.add('d-flex');
+    }
+    const undoBtn = document.getElementById('qmodal_undo_stage_btn');
+    if (undoBtn) undoBtn.classList.remove('d-none');
 
     const advLink = document.getElementById('qmodal_full_page_link');
     if (advLink) {
@@ -859,9 +1148,19 @@ function openBulkStageModal(pkts, initialMode = 'transfer') {
         return;
     }
 
+    document.querySelectorAll('#qmodal_factory_type input[type="radio"]').forEach(radio => { radio.checked = false; });
     const ids = pkts.map(p => p.id);
-    const totWt = pkts.reduce((acc, p) => acc + (parseFloat(p.weight) || 0), 0);
+    const totWt = pkts.reduce((acc, p) => {
+        const row = document.querySelector(`.pkt-bulk-cb[data-id="${p.id}"]`)?.closest('tr');
+        const origInput = row?.querySelector('input[name^="packet_original_weights["]') || document.querySelector(`input[name="packet_original_weights[${p.id}]"]`);
+        const presInput = row?.querySelector('input[name^="packet_present_weights["]') || document.querySelector(`input[name="packet_present_weights[${p.id}]"]`);
+        const inputVal = parseFloat(presInput?.value || origInput?.value || '0') || 0;
+        const pWeight = parseFloat(p.weight || '0') || 0;
+        return acc + (inputVal > 0 ? inputVal : pWeight);
+    }, 0);
     const stages = [...new Set(pkts.map(p => p.stage || 'galaxy'))];
+    document.getElementById('qmodal_current_stage').value = stages.length === 1 ? String(stages[0]).toLowerCase() : '';
+    document.querySelectorAll('#qmodal_polish_billing_wrap input[type="radio"]').forEach(radio => { radio.checked = false; });
     const sampleNames = pkts.slice(0, 3).map(p => p.packet_no).join(', ') + (pkts.length > 3 ? ' +' + (pkts.length - 3) : '');
 
     document.getElementById('qmodal_packet_id').value = '0';
@@ -869,6 +1168,24 @@ function openBulkStageModal(pkts, initialMode = 'transfer') {
     document.getElementById('qmodal_packet_no').innerHTML = (window.svgIcon ? window.svgIcon('layer-group', 'text-primary', 15) : '') + ` ${pkts.length} હીરા બલ્ક ટ્રાન્સફર`;
     document.getElementById('qmodal_barcode').textContent = sampleNames;
     document.getElementById('qmodal_weight').textContent = totWt.toFixed(3) + ' ct';
+    document.getElementById('qmodal_weight_input').value = totWt.toFixed(3);
+    updateQuickFactoryTypeFromRanges();
+
+    // Populate Bulk Polish Weight input
+    const polInput = document.getElementById('qmodal_polish_weight_input');
+    const hintEl = document.getElementById('qmodal_predicted_wt_hint');
+    const totPolWt = pkts.reduce((acc, p) => {
+        const checkbox = document.querySelector(`.pkt-bulk-cb[data-id="${p.id}"]`);
+        const tablePolInput = checkbox?.closest('tr')?.querySelector('input[name^="packet_polish_weights["]');
+        const pw = tablePolInput ? (parseFloat(tablePolInput.value || '0') || 0) : (parseFloat(checkbox?.getAttribute('data-polish-weight') || '0') || 0);
+        return acc + (pw > 0 ? pw : (parseFloat(p.weight) || 0));
+    }, 0);
+    if (polInput) {
+        polInput.value = totPolWt > 0 ? totPolWt.toFixed(3) : '';
+    }
+    if (hintEl) {
+        hintEl.textContent = `${pkts.length} હીરા (કુલ: ${totPolWt.toFixed(3)} ct)`;
+    }
 
     const stageBadge = document.getElementById('qmodal_cur_stage_badge');
     if (stageBadge) {
@@ -896,12 +1213,21 @@ function openBulkStageModal(pkts, initialMode = 'transfer') {
 
     const searchInput = document.getElementById('qmodal_party_search');
     if (searchInput) searchInput.value = '';
-    filterQuickParties('');
+    onQuickModalStageChange(document.getElementById('qmodal_target_stage').value);
     selectQuickModalPartyById('');
     document.getElementById('qmodal_remarks').value = '';
+    const shapeSelect = document.getElementById('qmodal_predicted_shape');
+    if (shapeSelect) {
+        shapeSelect.value = pkts[0]?.expected_shape || 'Round';
+    }
 
     const singleActions = document.getElementById('qmodal_single_actions');
-    if (singleActions) singleActions.style.display = 'none';
+    if (singleActions) {
+        singleActions.classList.add('d-none');
+        singleActions.classList.remove('d-flex');
+    }
+    const undoBtn = document.getElementById('qmodal_undo_stage_btn');
+    if (undoBtn) undoBtn.classList.add('d-none');
 
     if (allBoilReturn) {
         setBoilActionChoice(initialMode === 'reassort' ? 'reassort' : 'polish_stock');
@@ -934,11 +1260,42 @@ function submitQuickStageUpdate() {
     if (currentMode === 'reassort') {
         targetStage = 'reassort';
     }
-    const partyId = document.getElementById('qmodal_party_select').value;
+    let partyId = document.getElementById('qmodal_party_select').value;
     const location = document.getElementById('qmodal_location').value;
     const remarks = document.getElementById('qmodal_remarks').value.trim();
     const csrfToken = document.getElementById('qmodal_csrf').value;
+    const presentWeight = parseFloat(document.getElementById('qmodal_weight_input')?.value || '0') || 0;
     const submitBtn = document.getElementById('qmodal_submit_btn');
+    const currentStage = String(document.getElementById('qmodal_current_stage')?.value || '').trim().toLowerCase();
+    const polishBillingType = document.querySelector('#qmodal_polish_billing_wrap input[type="radio"]:checked')?.value || '';
+
+    if (currentStage === 'polished'
+        && ['boil', 'weekly_boil', 'boil_polish'].includes(targetStage)
+        && !polishBillingType) {
+        alert('Polishedથી Boiling માટે Pcs/Coating/Normal ભાવ પ્રકાર પસંદ કરો.');
+        document.querySelector('#qmodal_polish_billing_wrap input[type="radio"]')?.focus();
+        return;
+    }
+
+    if (targetStage === 'factory' && presentWeight <= 0) {
+        alert('Factory stage માટે હાજર વજન ફરજિયાત છે.');
+        document.getElementById('qmodal_weight_input')?.focus();
+        return;
+    }
+
+    const targetSelect = document.getElementById('qmodal_target_stage');
+    const targetRole = targetSelect?.selectedOptions[0]?.getAttribute('data-party-role') || '';
+    if (targetRole && (!partyId || partyId === '0')) {
+        const visibleFirst = Array.from(document.querySelectorAll('#qmodal_party_list .qmodal-party-item'))
+            .find(item => item.style.display !== 'none' && (item.getAttribute('data-party-id') || '') !== '');
+        if (visibleFirst) {
+            selectQuickParty(visibleFirst);
+            partyId = document.getElementById('qmodal_party_select').value;
+        } else {
+            alert('કૃપા કરીને કારખાનું / પાર્ટી પસંદ કરો.');
+            return;
+        }
+    }
 
     if ((!packetIds || packetIds === '') && (!packetId || packetId === '0')) {
         alert('પેકેટ પસંદ થયેલ નથી.');
@@ -962,8 +1319,75 @@ function submitQuickStageUpdate() {
         postData.append('packet_id', packetId);
     }
     postData.append('target_stage', targetStage);
-    if (targetStage === '__NEXT__') {
-        postData.append('action_mode', 'next_stage');
+    postData.append(
+        'polish_billing_type',
+        document.querySelector('#qmodal_polish_billing_wrap input[type="radio"]:checked')?.value || ''
+    );
+    const shapeVal = document.getElementById('qmodal_predicted_shape')?.value || 'Round';
+    postData.append('predicted_shape', shapeVal);
+    const packetPredictedShapes = {};
+    if (packetIds) {
+        packetIds.split(',').forEach(id => {
+            const rowShapeSelect = document.querySelector(`select[name="packet_predicted_shapes[${id}]"]`);
+            if (rowShapeSelect && rowShapeSelect.value) {
+                packetPredictedShapes[id] = rowShapeSelect.value;
+            } else {
+                packetPredictedShapes[id] = shapeVal;
+            }
+        });
+        postData.append('packet_predicted_shapes', JSON.stringify(packetPredictedShapes));
+    }
+    const packetReturnDates = {};
+    if (packetIds) {
+        packetIds.split(',').forEach(id => {
+            const checkbox = document.querySelector(`.pkt-bulk-cb[data-id="${id}"]`);
+            const dateInput = checkbox?.closest('tr')?.querySelector('input[name^="packet_return_dates["]');
+            packetReturnDates[id] = checkbox?.getAttribute('data-return-date') || dateInput?.value || '';
+        });
+        postData.append('packet_return_dates', JSON.stringify(packetReturnDates));
+    } else if (packetId) {
+        const checkbox = document.querySelector(`.pkt-bulk-cb[data-id="${packetId}"]`);
+        const dateInput = checkbox?.closest('tr')?.querySelector('input[name^="packet_return_dates["]');
+        postData.append('packet_return_dates', JSON.stringify({
+            [packetId]: checkbox?.getAttribute('data-return-date') || dateInput?.value || ''
+        }));
+    }
+    postData.append('present_weight', presentWeight.toFixed(3));
+    const packetPresentWeights = {};
+    if (packetIds) {
+        packetIds.split(',').forEach(id => {
+            const cb = document.querySelector(`.pkt-bulk-cb[data-id="${id}"]`);
+            const tr = cb?.closest('tr');
+            const origInput = tr?.querySelector('input[name^="packet_original_weights["]');
+            const presInput = tr?.querySelector('input[name^="packet_present_weights["]');
+            const wt = parseFloat(presInput?.value || origInput?.value || cb?.getAttribute('data-weight') || '0') || 0;
+            if (wt > 0) {
+                packetPresentWeights[id] = wt;
+            }
+        });
+        postData.append('packet_present_weights', JSON.stringify(packetPresentWeights));
+    } else if (packetId) {
+        const cb = document.querySelector(`.pkt-bulk-cb[data-id="${packetId}"]`);
+        const tr = cb?.closest('tr');
+        const origInput = tr?.querySelector('input[name^="packet_original_weights["]');
+        const presInput = tr?.querySelector('input[name^="packet_present_weights["]');
+        const wt = parseFloat(presInput?.value || origInput?.value || cb?.getAttribute('data-weight') || '0') || presentWeight;
+        if (wt > 0) {
+            packetPresentWeights[packetId] = wt;
+        }
+        postData.append('packet_present_weights', JSON.stringify(packetPresentWeights));
+    }
+    const polishWeight = parseFloat(document.getElementById('qmodal_polish_weight_input')?.value || '0') || 0;
+    postData.append('polish_weight', polishWeight > 0 ? polishWeight.toFixed(3) : '');
+    const packetPolishWeights = {};
+    if (packetIds) {
+        packetIds.split(',').forEach(id => {
+            const checkbox = document.querySelector(`.pkt-bulk-cb[data-id="${id}"]`);
+            const polInput = checkbox?.closest('tr')?.querySelector('input[name^="packet_polish_weights["]');
+            const pw = polInput?.value || checkbox?.getAttribute('data-polish-weight') || '';
+            if (pw) packetPolishWeights[id] = pw;
+        });
+        postData.append('packet_polish_weights', JSON.stringify(packetPolishWeights));
     }
     if (targetStage === 'reassort') {
         const lotNo = document.getElementById('qmodal_reassort_lot_no')?.value || '';
@@ -972,6 +1396,7 @@ function submitQuickStageUpdate() {
         postData.append('reassort_lot_rate', lotRate);
     }
     postData.append('assigned_party_id', partyId);
+    postData.append('assigned_factory_type', document.querySelector('#qmodal_factory_type input[type="radio"]:checked')?.value || '');
     postData.append('current_location', location);
     postData.append('remarks', remarks);
 
@@ -1044,14 +1469,23 @@ function submitQuickStageUpdate() {
 function getCheckedPackets() {
     const list = [];
     document.querySelectorAll('.pkt-bulk-cb:checked').forEach(cb => {
+        const tr = cb.closest('tr');
+        const origInput = tr ? tr.querySelector('input[name^="packet_original_weights["]') : null;
+        const presInput = tr ? tr.querySelector('input[name^="packet_present_weights["]') : null;
+        const enteredWt = parseFloat(presInput?.value || origInput?.value || '0') || 0;
+        const attrWt = parseFloat(cb.getAttribute('data-weight') || '0') || 0;
+        const effectiveWt = enteredWt > 0 ? enteredWt : attrWt;
+
         list.push({
             id: parseInt(cb.getAttribute('data-id') || '0', 10),
             packet_no: cb.getAttribute('data-packet-no') || '',
             barcode: cb.getAttribute('data-barcode') || '',
-            weight: parseFloat(cb.getAttribute('data-weight') || '0') || 0,
+            weight: effectiveWt,
             stage: cb.getAttribute('data-stage') || 'galaxy',
             location: cb.getAttribute('data-location') || 'Surat',
-            party_id: parseInt(cb.getAttribute('data-party-id') || '0', 10)
+            party_id: parseInt(cb.getAttribute('data-party-id') || '0', 10),
+            return_date: cb.getAttribute('data-return-date') || '',
+            polish_weight: parseFloat(cb.getAttribute('data-polish-weight') || '0') || 0
         });
     });
     return list.filter(p => p.id > 0);
@@ -1094,12 +1528,16 @@ function toggleKapanSelectAll(masterCb, containerId) {
 function syncKapanMasterCheckbox(containerId) {
     const container = document.getElementById(containerId);
     if (!container) return;
-    const master = container.querySelector('.kapan-select-all');
+    const masters = container.querySelectorAll('.kapan-select-all');
     const cbs = container.querySelectorAll('.pkt-bulk-cb');
-    if (master && cbs.length > 0) {
+    if (masters.length > 0 && cbs.length > 0) {
         const checkedCnt = container.querySelectorAll('.pkt-bulk-cb:checked').length;
-        master.checked = (checkedCnt === cbs.length);
-        master.indeterminate = (checkedCnt > 0 && checkedCnt < cbs.length);
+        const allChecked = (checkedCnt === cbs.length);
+        const isIndeterminate = (checkedCnt > 0 && checkedCnt < cbs.length);
+        masters.forEach(master => {
+            master.checked = allChecked;
+            master.indeterminate = isIndeterminate;
+        });
     }
     refreshBulkSelectionBar();
 }
@@ -1148,92 +1586,97 @@ function openBulkModalFromSelection() {
     if (selected.length > 0) openBulkStageModal(selected);
 }
 
-function instantNextFromSelection() {
+function saveSelectedReturnDates() {
+    const dateInput = document.getElementById('bulk_bar_return_date');
+    const returnDate = dateInput?.value || '';
     const selected = getCheckedPackets();
-    if (selected.length === 0) return;
-    const ids = selected.map(p => p.id);
-    executeInstantStageAdvance(ids, `પસંદ કરેલ ${selected.length} હીરા (${selected.reduce((a,b)=>a+b.weight,0).toFixed(3)} ct) આગળના સ્ટેજમાં મોકલવા છે?`);
-}
 
-function bulkAdvanceKapan(containerId, kapanName) {
-    const container = document.getElementById(containerId);
-    if (!container) return;
-    const ids = [];
-    let totWt = 0;
-    container.querySelectorAll('.pkt-bulk-cb').forEach(cb => {
-        const id = parseInt(cb.getAttribute('data-id') || '0', 10);
-        if (id > 0) {
-            ids.push(id);
-            totWt += parseFloat(cb.getAttribute('data-weight') || '0') || 0;
-        }
-    });
-    if (ids.length === 0) return;
-    executeInstantStageAdvance(ids, `'${kapanName}' ના તમામ ${ids.length} હીરા (${totWt.toFixed(3)} ct) આગળના સ્ટેજમાં મોકલવા છે?`);
-}
-
-function quickAdvanceSinglePacket(packetId, packetNo) {
-    if (!packetId) return;
-    executeInstantStageAdvance([packetId], null, `'${packetNo}' ને આગળના સ્ટેજમાં મોકલ્યું`);
-}
-
-function executeInstantStageAdvance(packetIds, confirmPromptText, quickDoneTitle) {
-    if (!Array.isArray(packetIds) || packetIds.length === 0) return;
-    const runAjax = () => {
-        const csrfToken = document.getElementById('qmodal_csrf')?.value || '';
-        const postData = new URLSearchParams();
-        postData.append('csrf_token', csrfToken);
-        postData.append('packet_ids', packetIds.join(','));
-        postData.append('target_stage', '__NEXT__');
-        postData.append('action_mode', 'next_stage');
-
-        fetch('<?= BASE_URL ?>/modules/process/ajax_update_stage.php', {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/x-www-form-urlencoded',
-                'X-Requested-With': 'XMLHttpRequest'
-            },
-            body: postData.toString()
-        })
-        .then(res => res.json())
-        .then(data => {
-            if (data.success) {
-                if (typeof Swal !== 'undefined') {
-                    Swal.fire({
-                        icon: data.updated_count > 0 ? 'success' : 'info',
-                        title: quickDoneTitle || (data.updated_count > 0 ? 'આગળના સ્ટેજમાં ટ્રાન્સફર થયું!' : 'માહિતી'),
-                        text: data.message,
-                        timer: 1300,
-                        showConfirmButton: false
-                    }).then(() => window.location.reload());
-                } else {
-                    window.location.reload();
-                }
-            } else {
-                alert('ક્ષતિ: ' + (data.message || 'અપડેટ નિષ્ફળ ગયું.'));
-            }
-        })
-        .catch(err => alert('સર્વર ક્ષતિ: ' + err.message));
-    };
-
-    if (!confirmPromptText) {
-        runAjax();
+    if (selected.length === 0) {
+        alert('પહેલા 1 અથવા વધુ packet select કરો.');
+        return;
+    }
+    if (!returnDate) {
+        alert('રિટર્ન તારીખ select કરો.');
+        dateInput?.focus();
         return;
     }
 
-    if (typeof Swal !== 'undefined') {
-        Swal.fire({
-            icon: 'question',
-            title: 'કન્ફર્મ કરો',
-            text: confirmPromptText,
-            showCancelButton: true,
-            confirmButtonText: 'હા, મોકલો',
-            cancelButtonText: 'રદ કરો',
-            confirmButtonColor: '#2563eb'
-        }).then(r => {
-            if (r.isConfirmed) runAjax();
-        });
-    } else if (confirm(confirmPromptText)) {
-        runAjax();
+    const weightForm = document.getElementById('jobWorkOriginalWeightForm') || document.getElementById('kapanWeightsForm');
+    if (!weightForm) {
+        alert('Table save form મળી નથી.');
+        return;
     }
+
+    selected.forEach(packet => {
+        const checkbox = document.querySelector(`.pkt-bulk-cb[data-id="${packet.id}"]`);
+        if (!checkbox) return;
+        const row = checkbox.closest('tr');
+        let dateField = row?.querySelector('input[name^="packet_return_dates["]');
+        if (!dateField) {
+            dateField = document.createElement('input');
+            dateField.type = 'hidden';
+            dateField.name = `packet_return_dates[${packet.id}]`;
+            weightForm.appendChild(dateField);
+        }
+        dateField.value = returnDate;
+        checkbox.setAttribute('data-return-date', returnDate);
+    });
+
+    if (typeof weightForm.requestSubmit === 'function') {
+        weightForm.requestSubmit();
+    } else {
+        weightForm.submit();
+    }
+}
+
+function undoLastPacketStage() {
+    const packetId = parseInt(document.getElementById('qmodal_packet_id')?.value || '0', 10);
+    const packetIds = document.getElementById('qmodal_packet_ids')?.value || '';
+    if (!packetId || packetIds) {
+        alert('માત્ર એક પેકેટ માટે છેલ્લું સ્ટેજ Undo કરી શકાય.');
+        return;
+    }
+    erpConfirmAction('છેલ્લું stage Undo કરો?', () => undoLastPacketStageConfirmed(packetId), {danger:true});
+}
+
+function undoLastPacketStageConfirmed(packetId) {
+
+    const csrfToken = document.getElementById('qmodal_csrf')?.value || '';
+    const postData = new URLSearchParams();
+    postData.append('csrf_token', csrfToken);
+    postData.append('packet_id', String(packetId));
+    postData.append('undo_last_stage', '1');
+
+    const btn = document.getElementById('qmodal_undo_stage_btn');
+    if (btn) { btn.disabled = true; }
+
+    fetch('<?= BASE_URL ?>/modules/process/ajax_update_stage.php', {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/x-www-form-urlencoded',
+            'X-Requested-With': 'XMLHttpRequest'
+        },
+        body: postData.toString()
+    })
+    .then(res => res.json())
+    .then(data => {
+        if (!data.success) throw new Error(data.message || 'Stage Undo નિષ્ફળ ગયું.');
+        if (typeof Swal !== 'undefined') {
+            Swal.fire({
+                icon: 'success',
+                title: 'સ્ટેજ Undo થયું',
+                text: data.message,
+                timer: 1300,
+                showConfirmButton: false
+            }).then(() => window.location.reload());
+        } else {
+            alert(data.message);
+            window.location.reload();
+        }
+    })
+    .catch(err => {
+        alert(err.message);
+        if (btn) { btn.disabled = false; }
+    });
 }
 </script>

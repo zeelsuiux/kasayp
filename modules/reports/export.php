@@ -564,7 +564,7 @@ switch ($type) {
 
         fputcsv($out, [
             'પાર્ટી ID (ID)',
-            'પેઢી / પાર્ટીનું નામ (Party Name)',
+            'પેઢી / પાર્ટી (Party)',
             'પ્રકાર (Type)',
             'સંપર્ક વ્યક્તિ (Contact Person)',
             'મોબાઈલ નંબર (Phone)',
@@ -686,7 +686,7 @@ switch ($type) {
             'બિલ પ્રકાર (Bill Type)',
             'બિલ નં (Bill No)',
             'બિલ તારીખ (Bill Date)',
-            'પાર્ટીનું નામ (Party Name)',
+            'પાર્ટી (Party)',
             'ફોન નંબર (Phone)',
             'દિશા (Payable / Receivable)',
             'કરન્સી (Currency Mode)',
@@ -753,7 +753,7 @@ switch ($type) {
         $out = fopen('php://output', 'w');
 
         fputcsv($out, [
-            'પાર્ટીનું નામ (Party Name)',
+            'પાર્ટી (Party)',
             'શહેર (City)',
             'ફોન નંબર (Phone)',
             'પેન્ડિંગ વાઉચર્સ સંખ્યા (Vouchers)',

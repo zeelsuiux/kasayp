@@ -7,7 +7,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/config/config.php';
-require_once __DIR__ . '/config/database.php';
+require_once __DIR__ . '/config/mongodb.php';
 require_once __DIR__ . '/includes/auth.php';
 require_once __DIR__ . '/includes/csrf.php';
 require_once __DIR__ . '/includes/helpers.php';
@@ -21,7 +21,6 @@ if (is_logged_in()) {
     exit;
 }
 
-$pdo = getDbConnection();
 $error = '';
 $ipAddress = $_SERVER['REMOTE_ADDR'] ?? '127.0.0.1';
 
@@ -34,26 +33,45 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
     if (empty($username) || empty($password)) {
         $error = 'કૃપા કરીને યુઝરનેમ અને પાસવર્ડ બંને દાખલ કરો (Please fill both fields).';
     } else {
-        // 1.2 DB-backed Brute-force check: Is this IP and username currently locked?
-        $lockStmt = $pdo->prepare("
-            SELECT id, attempts, locked_until 
-            FROM login_attempts 
-            WHERE ip_address = ? AND username = ? AND locked_until > NOW() 
-            LIMIT 1
-        ");
-        $lockStmt->execute([$ipAddress, $username]);
-        $lockRow = $lockStmt->fetch();
+        // 1.2 MongoDB-backed Brute-force check: Is this IP and username currently locked?
+        $isLocked = false;
+        $minutesRemaining = 15;
 
-        if ($lockRow) {
-            $secondsRemaining = strtotime($lockRow['locked_until']) - time();
-            $minutesRemaining = max(1, (int)ceil($secondsRemaining / 60));
+        try {
+            if (class_exists('MongoDB\Driver\Manager')) {
+                $nowStr = date('Y-m-d H:i:s');
+                $lockRow = mongo_find_one('login_attempts', [
+                    'ip_address'   => $ipAddress,
+                    'username'     => $username,
+                    'locked_until' => ['$gt' => $nowStr]
+                ]);
+
+                if ($lockRow) {
+                    $isLocked = true;
+                    $secondsRemaining = strtotime($lockRow['locked_until']) - time();
+                    $minutesRemaining = max(1, (int)ceil($secondsRemaining / 60));
+                }
+            }
+        } catch (\Throwable $e) {
+            error_log('Login brute force check bypassed due to: ' . $e->getMessage());
+        }
+
+        if ($isLocked) {
             $error = "ઘણા બધા અમાન્ય પ્રયાસો થયા છે. તમારું એકાઉન્ટ લૉક કરવામાં આવ્યું છે. કૃપા કરીને {$minutesRemaining} મિનિટ પછી પ્રયાસ કરો (Account locked. Please try again after {$minutesRemaining} minutes).";
         } else {
-            // Attempt login
+            // Attempt login via pure MongoDB (with graceful local fallback)
             if (login_user($username, $password)) {
                 // Clear any recorded failed attempts on successful login
-                $delStmt = $pdo->prepare("DELETE FROM login_attempts WHERE ip_address = ? AND username = ?");
-                $delStmt->execute([$ipAddress, $username]);
+                try {
+                    if (class_exists('MongoDB\Driver\Manager')) {
+                        mongo_delete_many('login_attempts', [
+                            'ip_address' => $ipAddress,
+                            'username'   => $username
+                        ]);
+                    }
+                } catch (\Throwable $e) {
+                    // Safe fallback
+                }
 
                 // Check force change password flag
                 if (!empty($_SESSION['must_change_password']) && (int)$_SESSION['must_change_password'] === 1) {
@@ -65,32 +83,46 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
                 }
                 exit;
             } else {
-                // Record failed attempt in DB
-                $attStmt = $pdo->prepare("
-                    SELECT id, attempts, locked_until 
-                    FROM login_attempts 
-                    WHERE ip_address = ? AND username = ? 
-                    LIMIT 1
-                ");
-                $attStmt->execute([$ipAddress, $username]);
-                $attRow = $attStmt->fetch();
+                // Record failed attempt in MongoDB
+                $newAttempts = 1;
+                try {
+                    if (class_exists('MongoDB\Driver\Manager')) {
+                        $attRow = mongo_find_one('login_attempts', [
+                            'ip_address' => $ipAddress,
+                            'username'   => $username
+                        ]);
 
-                if ($attRow) {
-                    // If previous lock expired, reset counter to 1
-                    if (!empty($attRow['locked_until']) && strtotime($attRow['locked_until']) <= time()) {
-                        $newAttempts = 1;
-                        $newLockUntil = null;
-                    } else {
-                        $newAttempts = (int)$attRow['attempts'] + 1;
-                        $newLockUntil = ($newAttempts >= 5) ? date('Y-m-d H:i:s', time() + 900) : null;
+                        if ($attRow) {
+                            if (!empty($attRow['locked_until']) && strtotime($attRow['locked_until']) <= time()) {
+                                $newAttempts = 1;
+                                $newLockUntil = null;
+                            } else {
+                                $newAttempts = (int)($attRow['attempts'] ?? 0) + 1;
+                                $newLockUntil = ($newAttempts >= 5) ? date('Y-m-d H:i:s', time() + 900) : null;
+                            }
+
+                            mongo_update_one(
+                                'login_attempts',
+                                ['ip_address' => $ipAddress, 'username' => $username],
+                                ['$set' => [
+                                    'attempts'        => $newAttempts,
+                                    'locked_until'    => $newLockUntil,
+                                    'last_attempt_at' => date('Y-m-d H:i:s')
+                                ]]
+                            );
+                        } else {
+                            mongo_insert_one('login_attempts', [
+                                'id'              => mongo_next_id('login_attempts'),
+                                'ip_address'      => $ipAddress,
+                                'username'        => $username,
+                                'attempts'        => 1,
+                                'locked_until'    => null,
+                                'last_attempt_at' => date('Y-m-d H:i:s')
+                            ]);
+                        }
                     }
-
-                    $updStmt = $pdo->prepare("UPDATE login_attempts SET attempts = ?, locked_until = ?, last_attempt_at = NOW() WHERE id = ?");
-                    $updStmt->execute([$newAttempts, $newLockUntil, $attRow['id']]);
-                } else {
-                    $newAttempts = 1;
-                    $insStmt = $pdo->prepare("INSERT INTO login_attempts (ip_address, username, attempts, locked_until, last_attempt_at) VALUES (?, ?, 1, NULL, NOW())");
-                    $insStmt->execute([$ipAddress, $username]);
+                } catch (\Throwable $e) {
+                    error_log('Failed attempt recording error: ' . $e->getMessage());
                 }
 
                 if ($newAttempts >= 5) {
@@ -217,7 +249,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
                 <label class="form-label small fw-semibold text-secondary mb-1">યુઝરનેમ (Username)</label>
                 <div class="position-relative">
                     <span class="input-icon"><?= svg_icon('user', '', 16) ?></span>
-                    <input type="text" name="username" id="usernameInput" class="form-control form-control-finora" placeholder="Username" required autofocus value="<?= e($_POST['username'] ?? '') ?>">
+                    <input type="text" name="username" id="usernameInput" class="form-control form-control-finora" required autofocus value="<?= e($_POST['username'] ?? '') ?>">
                 </div>
             </div>
 
@@ -225,7 +257,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
                 <label class="form-label small fw-semibold text-secondary mb-1">પાસવર્ડ (Password)</label>
                 <div class="position-relative">
                     <span class="input-icon"><?= svg_icon('lock', '', 16) ?></span>
-                    <input type="password" name="password" id="passwordInput" class="form-control form-control-finora pe-5" placeholder="Password" required value="">
+                    <input type="password" name="password" id="passwordInput" class="form-control form-control-finora pe-5" required value="">
                     <button type="button" class="btn btn-sm text-secondary position-absolute end-0 top-50 translate-middle-y me-2 border-0 bg-transparent p-1" id="togglePasswordBtn" onclick="togglePasswordVisibility()">
                         <span id="eyeOpenIcon"><?= svg_icon('eye', '', 16) ?></span>
                         <span id="eyeClosedIcon" style="display:none;"><?= svg_icon('eye-slash', 'text-primary', 16) ?></span>
@@ -235,7 +267,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
 
             <button type="submit" class="btn btn-finora-login w-100 d-flex align-items-center justify-content-center gap-2">
                 <?= svg_icon('right-to-bracket', '', 17) ?>
-                <span>લૉગિન કરો (Sign In)</span>
+                <span>લૉગિન કરો</span>
             </button>
         </form>
     </div>

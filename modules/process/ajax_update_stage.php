@@ -42,6 +42,7 @@ $csrfToken   = $_POST['csrf_token'] ?? $jsonData['csrf_token'] ?? $_SERVER['HTTP
 $targetStage = trim((string)($_POST['target_stage'] ?? $jsonData['target_stage'] ?? ''));
 $actionMode  = trim((string)($_POST['action_mode'] ?? $jsonData['action_mode'] ?? ''));
 $barcode     = trim((string)($_POST['barcode'] ?? $jsonData['barcode'] ?? ''));
+$undoLastStage = (string)($_POST['undo_last_stage'] ?? $jsonData['undo_last_stage'] ?? '') === '1';
 
 // Validate CSRF
 if (empty($csrfToken) || !hash_equals($_SESSION['csrf_token'] ?? '', $csrfToken)) {
@@ -69,16 +70,19 @@ $packetIds = array_values(array_unique(array_filter(array_map('intval', $packetI
 $activeStages = get_active_processing_stages();
 $validStages = [];
 $stageDefaultLocs = [];
+$stagePartyRoles = [];
 $orderedStageCodes = [];
 foreach ($activeStages as $stg) {
     $code = (string)$stg['stage_code'];
     $validStages[$code] = (string)$stg['stage_name'];
     $stageDefaultLocs[$code] = (string)($stg['default_location'] ?? '');
+    $stagePartyRoles[$code] = get_processing_stage_party_role($stg);
     $orderedStageCodes[] = $code;
 }
 if (!isset($validStages['polish_stock'])) {
     $validStages['polish_stock'] = 'Polish Stock';
     $stageDefaultLocs['polish_stock'] = 'Surat';
+    $stagePartyRoles['polish_stock'] = null;
     $orderedStageCodes[] = 'polish_stock';
 }
 
@@ -86,6 +90,7 @@ if (!isset($validStages['polish_stock'])) {
 if (!isset($validStages['polish_return'])) {
     $validStages['polish_return'] = 'Polish Return';
     $stageDefaultLocs['polish_return'] = 'Surat';
+    $stagePartyRoles['polish_return'] = null;
     $psIdx = array_search('polish_stock', $orderedStageCodes, true);
     if ($psIdx !== false) {
         array_splice($orderedStageCodes, $psIdx, 0, ['polish_return']);
@@ -96,6 +101,14 @@ if (!isset($validStages['polish_return'])) {
 
 // Alias mapping for backward compatibility across modules
 $stageAliases = [
+    'lot'            => 'lot',
+    'assort'         => 'assort',
+    'assortment'     => 'assort',
+    'galaxy'         => 'galaxy',
+    '4p'             => '4p',
+    'blocking'       => '4p',
+    'bruting'        => '4p',
+    'mfg'            => '4p',
     'ls'             => 'laser',
     'laser_sawing'   => 'laser',
     'ls_return'      => 'laser',
@@ -124,7 +137,7 @@ $stageAliases = [
 
 $isNextMode = ($actionMode === 'next_stage' || $targetStage === '__NEXT__');
 
-if (!$isNextMode) {
+if (!$undoLastStage && !$isNextMode) {
     if (!array_key_exists($targetStage, $validStages) && isset($stageAliases[$targetStage])) {
         $aliasCandidate = $stageAliases[$targetStage];
         $targetStage = $aliasCandidate;
@@ -191,9 +204,116 @@ if ($barcode !== '' && empty($packetIds)) {
     }
 }
 
+// Lot-stage guard: individual Pcs weight is mandatory before moving forward.
+$lotStageCodes = [];
+foreach ($activeStages as $stg) {
+    $code = strtolower(trim((string)$stg['stage_code']));
+    $name = strtolower(trim((string)$stg['stage_name']));
+    if ($code === 'lot' || str_contains($name, 'lot')) {
+        $lotStageCodes[] = $code;
+    }
+}
+if (empty($lotStageCodes)) {
+    $lotStageCodes[] = 'lot';
+}
+
+$packetPresentWeightsRaw = $_POST['packet_present_weights'] ?? $jsonData['packet_present_weights'] ?? [];
+if (is_string($packetPresentWeightsRaw)) {
+    $packetPresentWeightsDecoded = json_decode($packetPresentWeightsRaw, true);
+    $packetPresentWeights = is_array($packetPresentWeightsDecoded) ? $packetPresentWeightsDecoded : [];
+} else {
+    $packetPresentWeights = is_array($packetPresentWeightsRaw) ? $packetPresentWeightsRaw : [];
+}
+
+$lotWithoutWeight = [];
+foreach ($packets as $pkt) {
+    $oldStage = strtolower(trim((string)($pkt['current_stage'] ?? '')));
+    $destStage = $isNextMode
+        ? resolve_next_stage_code($oldStage, $orderedStageCodes, $stageAliases)
+        : strtolower($targetStage);
+
+    $pId = (int)$pkt['id'];
+    $pktWeight = max(
+        (float)($packetPresentWeights[$pId] ?? 0),
+        (float)($pkt['weight'] ?? 0),
+        (float)($pkt['current_weight'] ?? 0),
+        (float)($pkt['polish_weight'] ?? 0)
+    );
+    if (in_array($oldStage, $lotStageCodes, true) && $destStage !== $oldStage && $pktWeight <= 0) {
+        $lotWithoutWeight[] = (string)($pkt['packet_no'] ?: ($pkt['diamond_no'] ?: '#' . $pkt['id']));
+    }
+}
+
+if (!$undoLastStage && !empty($lotWithoutWeight)) {
+    http_response_code(400);
+    echo json_encode([
+        'success' => false,
+        'message' => 'Lot stage માં વજન ફરજિયાત છે. આગળના/બીજા stage માં જવા પહેલાં Pcs weight નાખો: ' . implode(', ', $lotWithoutWeight)
+    ]);
+    exit;
+}
+
 $assignedPartyId = (int)($_POST['assigned_party_id'] ?? $jsonData['assigned_party_id'] ?? 0);
+$assignedFactoryType = trim((string)($_POST['assigned_factory_type'] ?? $jsonData['assigned_factory_type'] ?? ''));
+$polishBillingType = trim((string)($_POST['polish_billing_type'] ?? $jsonData['polish_billing_type'] ?? ''));
+$requireUnassigned = (string)($_POST['require_unassigned'] ?? $jsonData['require_unassigned'] ?? '') === '1';
 $customLocation  = trim((string)($_POST['current_location'] ?? $jsonData['current_location'] ?? ''));
 $remarks         = trim((string)($_POST['remarks'] ?? $jsonData['remarks'] ?? ''));
+$returnDate      = trim((string)($_POST['return_date'] ?? $jsonData['return_date'] ?? ''));
+$presentWeight   = (float)($_POST['present_weight'] ?? $jsonData['present_weight'] ?? 0);
+$polishWeight    = (float)($_POST['polish_weight'] ?? $jsonData['polish_weight'] ?? 0);
+
+$packetPresentWeightsRaw = $_POST['packet_present_weights'] ?? $jsonData['packet_present_weights'] ?? [];
+if (is_string($packetPresentWeightsRaw)) {
+    $packetPresentWeightsDecoded = json_decode($packetPresentWeightsRaw, true);
+    $packetPresentWeights = is_array($packetPresentWeightsDecoded) ? $packetPresentWeightsDecoded : [];
+} else {
+    $packetPresentWeights = is_array($packetPresentWeightsRaw) ? $packetPresentWeightsRaw : [];
+}
+$packetReturnDatesRaw = $_POST['packet_return_dates'] ?? $jsonData['packet_return_dates'] ?? [];
+if (is_string($packetReturnDatesRaw)) {
+    $packetReturnDatesDecoded = json_decode($packetReturnDatesRaw, true);
+    $packetReturnDates = is_array($packetReturnDatesDecoded) ? $packetReturnDatesDecoded : [];
+} else {
+    $packetReturnDates = is_array($packetReturnDatesRaw) ? $packetReturnDatesRaw : [];
+}
+
+$packetPolishWeightsRaw = $_POST['packet_polish_weights'] ?? $jsonData['packet_polish_weights'] ?? [];
+if (is_string($packetPolishWeightsRaw)) {
+    $packetPolishWeightsDecoded = json_decode($packetPolishWeightsRaw, true);
+    $packetPolishWeights = is_array($packetPolishWeightsDecoded) ? $packetPolishWeightsDecoded : [];
+} else {
+    $packetPolishWeights = is_array($packetPolishWeightsRaw) ? $packetPolishWeightsRaw : [];
+}
+
+$predictedShape = trim((string)($_POST['predicted_shape'] ?? $jsonData['predicted_shape'] ?? ''));
+$packetPredictedShapesRaw = $_POST['packet_predicted_shapes'] ?? $jsonData['packet_predicted_shapes'] ?? [];
+if (is_string($packetPredictedShapesRaw)) {
+    $packetPredictedShapesDecoded = json_decode($packetPredictedShapesRaw, true);
+    $packetPredictedShapes = is_array($packetPredictedShapesDecoded) ? $packetPredictedShapesDecoded : [];
+} else {
+    $packetPredictedShapes = is_array($packetPredictedShapesRaw) ? $packetPredictedShapesRaw : [];
+}
+
+if ($requireUnassigned) {
+    foreach ($packets as $packet) {
+        $isActive = (
+            ($packet['status'] ?? '') === 'in_process'
+            || in_array(($packet['diamond_status'] ?? ''), ['available', 'assigned_to_jangad', 'in_process', 'partially_returned'], true)
+        )
+            && ($packet['current_stage'] ?? '') !== 'polish_stock'
+            && !in_array(($packet['status'] ?? ''), ['completed', 'in_polish_stock', 'boil_ready', 'sold', 'reassorted'], true)
+            && empty($packet['is_reassorted']);
+        if (!empty($packet['assigned_party_id']) || !$isActive) {
+            http_response_code(409);
+            echo json_encode([
+                'success' => false,
+                'message' => 'પસંદ કરેલ packet હવે unassigned નથી અથવા active processingમાં નથી. List refresh કરીને ફરી પસંદ કરો.',
+            ], JSON_UNESCAPED_UNICODE);
+            exit;
+        }
+    }
+}
 
 $partyName = '';
 $partyCity = '';
@@ -244,13 +364,19 @@ function apply_packet_stage_transition(
     array $packet,
     string $destStage,
     int $assignedPartyId,
+    string $assignedFactoryType,
     string $partyName,
     string $partyCity,
     string $customLocation,
     string $remarks,
     array $validStages,
     array $stageDefaultLocs,
-    array $user
+    array $stagePartyRoles,
+    array $user,
+    string $returnDate = '',
+    float $presentWeight = 0,
+    string $polishBillingType = '',
+    float $polishWeight = 0
 ): array {
     $packetId = (int)$packet['id'];
     $oldStage = (string)($packet['current_stage'] ?? 'galaxy');
@@ -285,6 +411,37 @@ function apply_packet_stage_transition(
         throw new \RuntimeException('ટાર્ગેટ સ્ટેજ ખાલી હોઈ શકે નહીં.');
     }
 
+    if ($presentWeight > 0) {
+        $packet['weight'] = $presentWeight;
+        $packet['current_weight'] = $presentWeight;
+    } else {
+        $existingWeight = (float)($packet['current_weight'] ?? $packet['weight'] ?? 0);
+        if ($existingWeight <= 0) {
+            $wStmt = $pdo->prepare("SELECT weight, current_weight, kapan_id FROM packets WHERE id = ?");
+            $wStmt->execute([$packetId]);
+            $wRow = $wStmt->fetch(PDO::FETCH_ASSOC);
+            if ($wRow) {
+                $dbWt = (float)($wRow['current_weight'] > 0 ? $wRow['current_weight'] : $wRow['weight']);
+                if ($dbWt > 0) {
+                    $presentWeight = $dbWt;
+                    $packet['current_weight'] = $dbWt;
+                    $packet['weight'] = $dbWt;
+                } elseif (!empty($wRow['kapan_id'])) {
+                    $kStmt = $pdo->prepare("SELECT avg_weight FROM kapans WHERE id = ?");
+                    $kStmt->execute([(int)$wRow['kapan_id']]);
+                    $avgWt = (float)$kStmt->fetchColumn();
+                    if ($avgWt > 0) {
+                        $presentWeight = $avgWt;
+                        $packet['current_weight'] = $avgWt;
+                        $packet['weight'] = $avgWt;
+                    }
+                }
+            }
+        } else {
+            $presentWeight = $existingWeight;
+        }
+    }
+
     $lsStatus = $packet['ls_status'] ?? 'pending';
     if (in_array($destStage, ['ls', 'laser', 'laser_sawing', 'sawing'], true)) {
         $lsStatus = 'pending';
@@ -293,59 +450,186 @@ function apply_packet_stage_transition(
     }
 
     $packetStatus = ($destStage === 'polish_stock') ? 'in_polish_stock' : 'in_process';
-    $outputWeight = (float)($packet['polish_weight'] ?? 0) > 0
-        ? (float)$packet['polish_weight']
-        : (float)($packet['current_weight'] ?? $packet['weight'] ?? 0);
+    if ($polishWeight > 0) {
+        $packet['polish_weight'] = $polishWeight;
+        $outputWeight = $polishWeight;
+    } else {
+        $outputWeight = (float)($packet['polish_weight'] ?? 0) > 0
+            ? (float)$packet['polish_weight']
+            : (float)($packet['current_weight'] ?? $packet['weight'] ?? 0);
+        if ($outputWeight <= 0 && $presentWeight > 0) {
+            $outputWeight = $presentWeight;
+        }
+        if ($outputWeight <= 0 && (float)($packet['weight'] ?? 0) > 0) {
+            $outputWeight = (float)$packet['weight'];
+        }
+    }
+    if (strtolower($destStage) === 'factory' && $outputWeight <= 0 && $presentWeight <= 0) {
+        throw new \InvalidArgumentException('Factory stage માટે હાજર વજન ફરજિયાત છે.');
+    }
 
     // Determine candidate party and validate against parties table
-    $candidatePartyId = $assignedPartyId > 0 ? $assignedPartyId : (int)($packet['assigned_party_id'] ?? 0);
+    $candidatePartyId = $assignedPartyId;
     $validPartyId = null;
     $validPartyName = '';
+    $assignedFactoryTypeToSave = null;
+
+    $isRepairing = in_array(strtolower($destStage), ['repairing', 'repairing_polished', 'repair'], true);
+    if ($isRepairing) {
+        $prevFactory = get_packet_previous_factory($pdo, $packetId);
+        if ($prevFactory && !empty($prevFactory['party_id'])) {
+            $candidatePartyId = (int)$prevFactory['party_id'];
+            $partyName = (string)$prevFactory['party_name'];
+            $partyCity = (string)($prevFactory['city'] ?? '');
+        }
+    }
+
+    if (strtolower($oldStage) === 'polished'
+        && in_array(strtolower($destStage), ['boil', 'weekly_boil', 'boil_polish'], true)
+        && in_array(strtolower($polishBillingType), ['scap', 'coating', 'normal'], true)) {
+        $assignedFactoryTypeToSave = strtolower($polishBillingType);
+    }
+    $requiredDestRole = $stagePartyRoles[$destStage] ?? null;
+    if ($requiredDestRole !== null && $candidatePartyId <= 0) {
+        // Auto-fallback to first matching party for this stage instead of failing
+        $autoStmt = $pdo->prepare("SELECT id, party_name, city FROM parties WHERE (status != 'blocked' OR status IS NULL) AND (party_type = ? OR roles LIKE ?) ORDER BY id ASC LIMIT 1");
+        $autoStmt->execute([$requiredDestRole, '%' . $requiredDestRole . '%']);
+        $autoPt = $autoStmt->fetch(PDO::FETCH_ASSOC);
+        if ($autoPt) {
+            $candidatePartyId = (int)$autoPt['id'];
+            $partyName = (string)$autoPt['party_name'];
+            $partyCity = (string)($autoPt['city'] ?? '');
+        } else {
+            throw new \InvalidArgumentException('આ ટાર્ગેટ સ્ટેજ માટે પાર્ટી / કારખાનું પસંદ કરવું ફરજિયાત છે.');
+        }
+    }
 
     if ($candidatePartyId > 0) {
-        $chkStmt = $pdo->prepare("SELECT id, party_name FROM parties WHERE id = ?");
+        $chkStmt = $pdo->prepare("SELECT id, party_name, party_type, roles FROM parties WHERE id = ?");
         $chkStmt->execute([$candidatePartyId]);
         $partyRow = $chkStmt->fetch(PDO::FETCH_ASSOC);
-        if ($partyRow) {
-            $validPartyId = (int)$partyRow['id'];
-            $validPartyName = (string)$partyRow['party_name'];
+        if (!$partyRow) {
+            throw new \InvalidArgumentException('પસંદ કરેલ પાર્ટી મળી નથી. ફરીથી પાર્ટી પસંદ કરો.');
         }
+        $requiredRole = $stagePartyRoles[$destStage] ?? null;
+        if ($requiredRole !== null
+            && !in_array($requiredRole, get_party_processing_roles($partyRow), true)) {
+            throw new \InvalidArgumentException('પસંદ કરેલ પાર્ટી આ ટાર્ગેટ સ્ટેજ માટે માન્ય નથી. યોગ્ય સ્ટેજની પાર્ટી પસંદ કરો.');
+        }
+        $validPartyId = (int)$partyRow['id'];
+        $validPartyName = (string)$partyRow['party_name'];
+        if ($requiredRole === 'outsource_factory' && strtolower($destStage) === 'polished') {
+            $factoryTypeResolution = resolve_outsource_factory_type(
+                $pdo,
+                $validPartyId,
+                $outputWeight,
+                $assignedFactoryType !== ''
+                    ? $assignedFactoryType
+                    : (($oldStage === $destStage && (int)($packet['assigned_party_id'] ?? 0) === $candidatePartyId)
+                        ? (string)($packet['assigned_factory_type'] ?? '')
+                        : '')
+            );
+            if ($factoryTypeResolution['needs_selection']) {
+                $matchedTypes = array_map('strtoupper', $factoryTypeResolution['matched_types']);
+                $typeText = $matchedTypes !== [] ? implode(' અથવા ', $matchedTypes) : 'SCAP, Coating અથવા Normal';
+                throw new \InvalidArgumentException("આ વજન માટે {$typeText}માંથી કારખાનાનો ભાવ પ્રકાર પસંદ કરો.");
+            }
+            if ($factoryTypeResolution['type'] === '') {
+                throw new \InvalidArgumentException('આ વજન માટે Factory Size Range મળ્યું નથી.');
+            }
+            $assignedFactoryTypeToSave = $factoryTypeResolution['type'];
+        }
+        $validPartyId = (int)$partyRow['id'];
+        $validPartyName = (string)$partyRow['party_name'];
     }
 
     $effectivePartyName = $partyName !== '' ? $partyName : ($validPartyName ?: (string)($packet['vendor_name'] ?? ''));
 
-    // For packets table: if assignedPartyId > 0, set validated party (or null); otherwise preserve existing valid party (or null)
-    $targetPacketPartyId = ($assignedPartyId > 0)
-        ? $validPartyId
-        : ((!empty($packet['assigned_party_id']) && $validPartyId) ? $validPartyId : null);
+    $targetPacketPartyId = $validPartyId;
+    $rateSnapshot = null;
+    if ($validPartyId !== null) {
+        $rateWeight = (float)($packet['current_weight'] ?? 0);
+        if ($rateWeight <= 0) {
+            $rateWeight = (float)($packet['weight'] ?? 0);
+        }
+        $rateSnapshot = get_outsource_packet_rate_snapshot(
+            $pdo,
+            $validPartyId,
+            [
+                'stage_code' => $destStage,
+                'default_category' => $stagePartyRoles[$destStage] ?? '',
+            ],
+            $rateWeight,
+            max(0, (int)($packet['pcs'] ?? 0)),
+            (string)($assignedFactoryTypeToSave ?? '')
+        );
+    }
+    $rateSnapshotJson = $rateSnapshot === null
+        ? null
+        : json_encode($rateSnapshot, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
 
     $upd = $pdo->prepare("UPDATE packets SET
         current_stage = ?,
         current_location = ?,
         assigned_party_id = ?,
+        assigned_factory_type = ?,
         ls_status = ?,
-        status = ?
+        status = ?,
+        current_weight = CASE WHEN ? > 0 THEN ? WHEN ? > 0 THEN ? ELSE current_weight END,
+        weight = CASE WHEN ? > 0 THEN ? WHEN ? > 0 THEN ? ELSE weight END,
+        polish_weight = CASE WHEN ? > 0 THEN ? ELSE polish_weight END
         WHERE id = ?");
-    $upd->execute([$destStage, $newLocation, $targetPacketPartyId, $lsStatus, $packetStatus, $packetId]);
+    $upd->execute([
+        $destStage, $newLocation, $targetPacketPartyId, $assignedFactoryTypeToSave, $lsStatus, $packetStatus,
+        $presentWeight, $presentWeight, $polishWeight, $polishWeight,
+        $presentWeight, $presentWeight, $polishWeight, $polishWeight,
+        $polishWeight, $polishWeight,
+        $packetId
+    ]);
+
+    if ($polishWeight > 0 && in_array(strtolower($destStage), ['polished', 'polish_stock'], true)) {
+        $prevPolishWeight = (float)($packet['polish_weight'] ?? 0);
+        $kapanId = (int)($packet['kapan_id'] ?? 0);
+        if ($kapanId > 0) {
+            if ($prevPolishWeight <= 0) {
+                $pdo->prepare("UPDATE kapans SET total_polish_weight = total_polish_weight + ?, total_polish_pcs = total_polish_pcs + 1 WHERE id = ?")
+                    ->execute([$polishWeight, $kapanId]);
+            } elseif ($polishWeight !== $prevPolishWeight) {
+                $delta = $polishWeight - $prevPolishWeight;
+                $pdo->prepare("UPDATE kapans SET total_polish_weight = total_polish_weight + ? WHERE id = ?")
+                    ->execute([$delta, $kapanId]);
+            }
+            $pdo->prepare("UPDATE kapans SET
+                yield_percentage = IF(total_weight > 0, ROUND((total_polish_weight / total_weight) * 100, 2), 0),
+                cost_per_carat = IF(total_polish_weight > 0, ROUND(total_cost / total_polish_weight, 2), 0)
+                WHERE id = ?")->execute([$kapanId]);
+        }
+    }
 
     $histDetails = "Stage changed from {$oldStage} to {$destStage}"
         . ($effectivePartyName ? " (કારખાનું: {$effectivePartyName})" : '')
+        . ($isRepairing ? " [રીપેરિંગ - કોઈ વધારાનો ચાર્જ નહીં]" : '')
         . ($remarks ? " - {$remarks}" : '');
 
-    $hist = $pdo->prepare("INSERT INTO packet_process_history (packet_id, stage, action, party_id, input_weight, output_weight, tops_weight, cost, details, logged_by)
-                           VALUES (?, ?, 'Stage & Workshop Update', ?, ?, ?, 0.000, 0.00, ?, ?)");
+    $snapshotCost = $isRepairing ? 0.00 : (float)($rateSnapshot['amount'] ?? 0.00);
+
+    $hist = $pdo->prepare("INSERT INTO packet_process_history
+                           (packet_id, stage, action, party_id, input_weight, output_weight, tops_weight, cost, outsource_rate_snapshot, details, logged_by)
+                           VALUES (?, ?, 'Stage & Workshop Update', ?, ?, ?, 0.000, ?, ?, ?, ?)");
     $hist->execute([
         $packetId,
         $destStage,
         $validPartyId, // Null when no party assigned, prevents FK 1452 violation
         $packet['weight'],
         $outputWeight,
+        $snapshotCost,
+        $rateSnapshotJson,
         $histDetails,
         $user['id']
     ]);
 
     $availWeight = get_diamond_current_available_weight($packetId);
-    record_diamond_stage_return($packetId, $oldStage, $availWeight, 'loss', 0.0, 0.0, 0.0, 'Surat Stock', "Stage updated from {$oldStage}");
+    record_diamond_stage_return($packetId, $oldStage, $availWeight, 'loss', 0.0, 0.0, 0.0, 'Surat Stock', "Stage updated from {$oldStage}", $returnDate);
     record_diamond_stage_assignment(
         $packetId,
         $destStage,
@@ -375,7 +659,11 @@ function apply_packet_stage_transition(
         'old_stage'       => $oldStage,
         'new_stage'       => $destStage,
         'new_stage_title' => $validStages[$destStage] ?? ucfirst($destStage),
+        'old_party_id'    => (int)($packet['assigned_party_id'] ?? 0),
+        'old_factory_type'=> (string)($packet['assigned_factory_type'] ?? ''),
+        'old_location'    => (string)($packet['current_location'] ?? ''),
         'party_id'        => $validPartyId,
+        'factory_type'    => $assignedFactoryTypeToSave,
         'party_name'      => $effectivePartyName,
         'new_location'    => $newLocation,
         'polish_stock_id' => $syncedPolishStockId,
@@ -384,6 +672,364 @@ function apply_packet_stage_transition(
 
 try {
     $pdo->beginTransaction();
+
+    $splitPartsRaw = $_POST['split_parts'] ?? $jsonData['split_parts'] ?? [];
+    if (is_string($splitPartsRaw) && trim($splitPartsRaw) !== '') {
+        $decodedSplitParts = json_decode($splitPartsRaw, true);
+        $splitPartsRaw = is_array($decodedSplitParts) ? $decodedSplitParts : [];
+    }
+
+    if (is_array($splitPartsRaw) && $splitPartsRaw !== [] && !$undoLastStage) {
+        if (count($packets) !== 1) {
+            throw new \InvalidArgumentException('Sarin diamond splitting માટે એક સમયે માત્ર એક diamond પસંદ કરો.');
+        }
+        $parentPacket = $packets[0];
+        $parentStage = strtolower(trim((string)($parentPacket['current_stage'] ?? '')));
+        if ($parentStage !== 'sarin') {
+            throw new \InvalidArgumentException('Diamond splitting માત્ર Sarin stage પર કરી શકાય.');
+        }
+
+        $parentId = (int)$parentPacket['id'];
+        $parentDiamondNo = trim((string)($parentPacket['diamond_no'] ?: ($parentPacket['packet_no'] ?: ('#' . $parentId))));
+        $parentDepth = (int)($parentPacket['split_depth'] ?? 0);
+
+        $childStmt = $pdo->prepare("
+            SELECT diamond_no
+            FROM packets
+            WHERE parent_diamond_id = ?
+            ORDER BY id ASC
+        ");
+        $childStmt->execute([$parentId]);
+        $existingChildren = $childStmt->fetchAll(PDO::FETCH_COLUMN);
+
+        $usedSuffixes = [];
+        foreach ($existingChildren as $existingChildNo) {
+            $prefix = $parentDiamondNo . '.';
+            if (str_starts_with((string)$existingChildNo, $prefix)) {
+                $usedSuffixes[strtoupper(substr((string)$existingChildNo, strlen($prefix)))] = true;
+            }
+        }
+
+        $nextSuffixIndex = 2;
+        $makeSuffix = static function (int $index): string {
+            $result = '';
+            $number = $index - 1;
+            while ($number >= 0) {
+                $result = chr(65 + ($number % 26)) . $result;
+                $number = intdiv($number, 26) - 1;
+            }
+            return $result;
+        };
+        $validParts = [];
+        foreach ($splitPartsRaw as $splitPart) {
+            $weight = is_array($splitPart)
+                ? round((float)($splitPart['weight'] ?? 0), 3)
+                : 0.0;
+            if ($weight > 0) {
+                $validParts[] = $weight;
+            }
+        }
+        if ($validParts === []) {
+            throw new \InvalidArgumentException('Split કરેલા ભાગોનું વજન દાખલ કરો.');
+        }
+
+        $maxPartWeight = (float)($parentPacket['current_weight'] ?? $parentPacket['weight'] ?? 0);
+        $splitTotalWeight = array_sum($validParts);
+        if ($maxPartWeight > 0 && $splitTotalWeight > $maxPartWeight + 0.001) {
+            throw new \InvalidArgumentException('Split ભાગોનું કુલ વજન ಮೂಲ diamond વજન કરતાં વધારે નથી શકે.');
+        }
+
+        $insertPart = $pdo->prepare("
+            INSERT INTO packets (
+                kapan_id, packet_no, barcode, pcs, weight, current_stage, current_location,
+                assigned_party_id, assigned_factory_type, diamond_status, diamond_no,
+                parent_diamond_id, parent_diamond_no, rough_purchase_id, rough_number,
+                assort_task_id, assort_part_id, assort_number, kapan_number,
+                original_weight, current_weight, split_depth, status, created_at
+            ) VALUES (
+                ?, ?, ?, 1, ?, ?, ?, ?, ?, 'available', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'in_process', NOW()
+            )
+        ");
+
+        $createdChildren = [];
+        foreach ($validParts as $partWeight) {
+            do {
+                $suffix = $makeSuffix($nextSuffixIndex);
+                $nextSuffixIndex++;
+            } while (isset($usedSuffixes[$suffix]));
+
+            $usedSuffixes[$suffix] = true;
+            $childDiamondNo = $parentDiamondNo . '.' . $suffix;
+            $childPacketNo = $childDiamondNo;
+            $childBarcode = generate_next_code('BAR', 'packets', 'barcode');
+
+            $insertPart->execute([
+                (int)$parentPacket['kapan_id'],
+                $childPacketNo,
+                $childBarcode,
+                $partWeight,
+                $parentStage,
+                (string)($parentPacket['current_location'] ?: 'Surat'),
+                (int)($parentPacket['assigned_party_id'] ?? 0) ?: null,
+                (string)($parentPacket['assigned_factory_type'] ?? '') ?: null,
+                $childDiamondNo,
+                $parentId,
+                $parentDiamondNo,
+                (int)($parentPacket['rough_purchase_id'] ?? 0) ?: null,
+                (string)($parentPacket['rough_number'] ?? '') ?: null,
+                (int)($parentPacket['assort_task_id'] ?? 0) ?: null,
+                (int)($parentPacket['assort_part_id'] ?? 0) ?: null,
+                (string)($parentPacket['assort_number'] ?? '') ?: null,
+                (string)($parentPacket['kapan_number'] ?? '') ?: null,
+                $partWeight,
+                $partWeight,
+                $parentDepth + 1
+            ]);
+            $createdChildren[] = $childDiamondNo;
+        }
+
+        $pdo->prepare("
+            UPDATE packets
+            SET diamond_status = 'split',
+                pcs = 0,
+                weight = 0.000,
+                original_weight = 0.000,
+                current_weight = 0.000
+            WHERE id = ?
+        ")->execute([$parentId]);
+
+        log_activity(
+            'Diamond Parts Split',
+            'Process',
+            $parentId,
+            "{$parentDiamondNo} split into " . implode(', ', $createdChildren)
+        );
+    }
+
+    if (!$undoLastStage && $targetStage !== 'reassort') {
+        $missingReturnDates = [];
+        $validatedPacketReturnDates = [];
+        $missingPredictedShapes = [];
+        $missingPolishBillingTypes = [];
+        foreach ($packets as $packet) {
+            $packetIdForDate = (int)$packet['id'];
+            $oldPacketStage = strtolower(trim((string)($packet['current_stage'] ?? '')));
+            $isSarinToFactory = $oldPacketStage === 'sarin'
+                && strtolower(trim($targetStage)) === 'factory';
+            if ($isSarinToFactory) {
+                $packetShape = trim((string)($packetPredictedShapes[$packetIdForDate] ?? $predictedShape ?: ($packet['expected_shape'] ?? '')));
+                if ($packetShape === '') {
+                    $packetShape = 'Round';
+                }
+                $pdo->prepare("UPDATE packets SET expected_shape = ? WHERE id = ?")->execute([$packetShape, $packetIdForDate]);
+                $packet['expected_shape'] = $packetShape;
+            }
+            $isPolishedToBilling = $oldPacketStage === 'polished'
+                && in_array(strtolower(trim($targetStage)), ['boil', 'weekly_boil', 'boil_polish'], true);
+            if ($isPolishedToBilling
+                && !in_array(strtolower($polishBillingType), ['scap', 'coating', 'normal'], true)) {
+                $missingPolishBillingTypes[] = (string)($packet['packet_no'] ?: ('#' . (int)$packet['id']));
+            }
+            $packetIdForDate = (int)$packet['id'];
+            $candidateDate = trim((string)($packetReturnDates[$packetIdForDate] ?? $returnDate));
+            if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $candidateDate)) {
+                $dateStmt = $pdo->prepare("
+                    SELECT return_date
+                    FROM diamond_stage_history
+                    WHERE packet_id = ?
+                      AND stage_code = ?
+                      AND return_date IS NOT NULL
+                      AND return_date != ''
+                    ORDER BY id DESC
+                    LIMIT 1
+                ");
+                $dateStmt->execute([$packetIdForDate, (string)$packet['current_stage']]);
+                $candidateDate = (string)$dateStmt->fetchColumn();
+            }
+            if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $candidateDate)) {
+                $dateStmt = $pdo->prepare("
+                    SELECT return_date
+                    FROM diamond_stage_history
+                    WHERE packet_id = ?
+                      AND return_date IS NOT NULL
+                      AND return_date != ''
+                    ORDER BY id DESC
+                    LIMIT 1
+                ");
+                $dateStmt->execute([$packetIdForDate]);
+                $candidateDate = (string)$dateStmt->fetchColumn();
+            }
+            if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $candidateDate)) {
+                $candidateDate = date('Y-m-d');
+            }
+            $validatedPacketReturnDates[$packetIdForDate] = $candidateDate;
+        }
+
+        if ($missingPolishBillingTypes !== []) {
+            throw new \InvalidArgumentException(
+                'Polishedથી Boiling મોકલતા પહેલાં Pcs/Coating/Normal ભાવ પ્રકાર પસંદ કરો: ' .
+                implode(', ', $missingPolishBillingTypes)
+            );
+        }
+    }
+
+    if ($undoLastStage) {
+        if (count($packets) !== 1) {
+            throw new \InvalidArgumentException('એક સમયે માત્ર એક packetનું છેલ્લું stage Undo કરી શકાય.');
+        }
+
+        $packet = $packets[0];
+        $packetId = (int)$packet['id'];
+        $currentStage = strtolower(trim((string)($packet['current_stage'] ?? '')));
+
+        $historyStmt = $pdo->prepare("
+            SELECT stage_code, party_id, party_name, outgoing_location, receiving_location
+            FROM diamond_stage_history
+            WHERE packet_id = ?
+              AND stage_code IS NOT NULL
+              AND stage_code != ''
+            ORDER BY id DESC
+        ");
+        $historyStmt->execute([$packetId]);
+        $historyRows = $historyStmt->fetchAll(PDO::FETCH_ASSOC);
+
+        $distinctStages = [];
+        foreach ($historyRows as $historyRow) {
+            $historyStage = strtolower(trim((string)$historyRow['stage_code']));
+            if ($historyStage === '') continue;
+            if (!in_array($historyStage, $distinctStages, true)) {
+                $distinctStages[] = $historyStage;
+            }
+        }
+
+        $previousStage = '';
+        $previousPartyId = 0;
+        $previousPartyName = '';
+        $previousLocation = '';
+        foreach ($distinctStages as $historyStage) {
+            if ($historyStage !== $currentStage) {
+                $previousStage = $historyStage;
+                break;
+            }
+        }
+
+        if ($previousStage === '' && count($distinctStages) >= 2) {
+            $previousStage = $distinctStages[1];
+        }
+
+        if ($previousStage === '') {
+            $previousStage = 'lot';
+        }
+
+        foreach ($historyRows as $historyRow) {
+            if (strtolower(trim((string)$historyRow['stage_code'])) === $previousStage) {
+                $previousPartyId = (int)($historyRow['party_id'] ?? 0);
+                $previousPartyName = (string)($historyRow['party_name'] ?? '');
+                $previousLocation = (string)($historyRow['receiving_location'] ?: ($historyRow['outgoing_location'] ?? ''));
+                break;
+            }
+        }
+
+        if ($previousPartyId <= 0) {
+            $previousHistoryStmt = $pdo->prepare("
+                SELECT party_id, outsource_rate_snapshot
+                FROM packet_process_history
+                WHERE packet_id = ? AND stage = ?
+                ORDER BY id DESC LIMIT 1
+            ");
+            $previousHistoryStmt->execute([$packetId, $previousStage]);
+            $previousHistory = $previousHistoryStmt->fetch(PDO::FETCH_ASSOC);
+            if ($previousHistory) {
+                $previousPartyId = (int)($previousHistory['party_id'] ?? 0);
+            }
+        }
+
+        $factoryType = '';
+        $snapshotStmt = $pdo->prepare("
+            SELECT outsource_rate_snapshot
+            FROM packet_process_history
+            WHERE packet_id = ? AND stage = ? AND outsource_rate_snapshot IS NOT NULL
+            ORDER BY id DESC LIMIT 1
+        ");
+        $snapshotStmt->execute([$packetId, $previousStage]);
+        $snapshotJson = (string)$snapshotStmt->fetchColumn();
+        if ($snapshotJson !== '') {
+            $snapshotData = json_decode($snapshotJson, true);
+            if (is_array($snapshotData)) {
+                $factoryType = (string)($snapshotData['factory_type'] ?? '');
+            }
+        }
+        if (!in_array($factoryType, ['scap', 'coating', 'normal'], true)
+            && strtolower($previousStage) !== 'factory') {
+            $factoryType = '';
+        }
+
+        $undoResult = apply_packet_stage_transition(
+            $pdo,
+            $packet,
+            $previousStage,
+            $previousPartyId,
+            $factoryType,
+            $previousPartyName,
+            '',
+            $previousLocation,
+            'Stage change undo - previous stage restore',
+            $validStages,
+            $stageDefaultLocs,
+            $stagePartyRoles,
+            $user,
+            '',
+            0
+        );
+
+        $pdo->commit();
+        log_activity(
+            'Packet Stage Undo',
+            'Process',
+            $packetId,
+            "Undid {$undoResult['old_stage']} to {$undoResult['new_stage']} for {$undoResult['packet_no']}"
+        );
+
+        echo json_encode([
+            'success' => true,
+            'message' => "સ્ટેજ Undo થઈને '{$undoResult['new_stage_title']}' પર પાછું આવ્યું.",
+            'updated_count' => 1,
+            'packet_id' => $packetId,
+            'packet_no' => $undoResult['packet_no'],
+            'old_stage' => $undoResult['old_stage'],
+            'new_stage' => $undoResult['new_stage'],
+            'new_stage_title' => $undoResult['new_stage_title'],
+            'party_name' => $undoResult['party_name'],
+        ], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+
+    if ($requireUnassigned) {
+        $lockedPlaceholders = implode(',', array_fill(0, count($packetIds), '?'));
+        $lockStmt = $pdo->prepare("
+            SELECT id, assigned_party_id, current_stage, status, diamond_status, is_reassorted
+            FROM packets
+            WHERE id IN ({$lockedPlaceholders})
+            FOR UPDATE
+        ");
+        $lockStmt->execute($packetIds);
+        $lockedPackets = $lockStmt->fetchAll(PDO::FETCH_ASSOC);
+        if (count($lockedPackets) !== count($packetIds)) {
+            throw new \InvalidArgumentException('એક અથવા વધુ પસંદ કરેલા packets હવે ઉપલબ્ધ નથી.');
+        }
+        foreach ($lockedPackets as $lockedPacket) {
+            $isActive = (
+                $lockedPacket['status'] === 'in_process'
+                || in_array($lockedPacket['diamond_status'], ['available', 'assigned_to_jangad', 'in_process', 'partially_returned'], true)
+            )
+                && $lockedPacket['current_stage'] !== 'polish_stock'
+                && !in_array($lockedPacket['status'], ['completed', 'in_polish_stock', 'boil_ready', 'sold', 'reassorted'], true)
+                && empty($lockedPacket['is_reassorted']);
+            if (!empty($lockedPacket['assigned_party_id']) || !$isActive) {
+                throw new \InvalidArgumentException('પસંદ કરેલ packet હવે unassigned નથી અથવા active processingમાં નથી. List refresh કરીને ફરી પસંદ કરો.');
+            }
+        }
+    }
 
     if ($targetStage === 'reassort') {
         $boilReturnStages = ['boil', 'boil_return', 'polish_return', 'boil_polish', 'weekly_boil'];
@@ -450,23 +1096,46 @@ try {
             $skippedCount++;
             continue;
         }
-        if ($oldStage === $destStage && ($assignedPartyId === 0 || $assignedPartyId === (int)($pkt['assigned_party_id'] ?? 0))) {
+        $factoryTypeChanged = ($stagePartyRoles[$destStage] ?? null) === 'outsource_factory'
+            && $assignedPartyId > 0
+            && $assignedFactoryType !== (string)($pkt['assigned_factory_type'] ?? '');
+        if ($oldStage === $destStage
+            && ($assignedPartyId === 0 || $assignedPartyId === (int)($pkt['assigned_party_id'] ?? 0))
+            && !$factoryTypeChanged) {
             $skippedCount++;
             continue;
+        }
+
+        $pktPartyId = $assignedPartyId;
+        $pktPartyName = $partyName;
+        $pktPartyCity = $partyCity;
+        if (in_array(strtolower($destStage), ['repairing', 'repairing_polished', 'repair'], true)) {
+            $prevFactory = get_packet_previous_factory($pdo, (int)$pkt['id']);
+            if ($prevFactory && !empty($prevFactory['party_id'])) {
+                $pktPartyId = (int)$prevFactory['party_id'];
+                $pktPartyName = (string)$prevFactory['party_name'];
+                $pktPartyCity = (string)($prevFactory['city'] ?? '');
+            }
         }
 
         $res = apply_packet_stage_transition(
             $pdo,
             $pkt,
             $destStage,
-            $assignedPartyId,
-            $partyName,
-            $partyCity,
+            $pktPartyId,
+            $assignedFactoryType,
+            $pktPartyName,
+            $pktPartyCity,
             $customLocation,
             $remarks,
             $validStages,
             $stageDefaultLocs,
-            $user
+            $stagePartyRoles,
+            $user,
+            (string)($validatedPacketReturnDates[(int)$pkt['id']] ?? $packetReturnDates[(int)$pkt['id']] ?? $returnDate),
+            (float)($packetPresentWeights[(int)$pkt['id']] ?? (count($packets) === 1 ? $presentWeight : (float)($pkt['current_weight'] ?? $pkt['weight'] ?? 0))),
+            $polishBillingType,
+            (float)($packetPolishWeights[(int)$pkt['id']] ?? $polishWeight)
         );
         $updatedPackets[] = $res;
     }
@@ -523,7 +1192,7 @@ try {
     if ($pdo->inTransaction()) {
         $pdo->rollBack();
     }
-    http_response_code(500);
+    http_response_code($ex instanceof \InvalidArgumentException ? 400 : 500);
     echo json_encode([
         'success' => false,
         'message' => 'સ્ટેજ અપડેટ કરવામાં ક્ષતિ: ' . $ex->getMessage(),

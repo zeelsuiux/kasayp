@@ -332,15 +332,26 @@ function parse_polish_sales_rows(array $rawRows): array {
         $dollarPerCarat = isset($colMap['dollar_per_carat']) ? max(0.0, round((float)str_replace(['$', ','], '', (string)($r[$colMap['dollar_per_carat']] ?? 0)), 2)) : 0.00;
         $dollarRate = isset($colMap['dollar_rate']) ? max(0.0, round((float)str_replace(['$', '₹', ','], '', (string)($r[$colMap['dollar_rate']] ?? 0)), 2)) : 0.00;
         $pricePerCtInr = isset($colMap['price_per_carat_inr']) ? max(0.0, round((float)str_replace(['₹', ','], '', (string)($r[$colMap['price_per_carat_inr']] ?? 0)), 2)) : 0.00;
+        $paymentCurrency = $dollarPerCarat > 0 ? 'USD' : 'INR';
 
         // Auto calculate INR if Dollar and Rate are supplied
         if ($dollarPerCarat > 0 && $dollarRate > 0 && $pricePerCtInr <= 0) {
             $pricePerCtInr = round($dollarPerCarat * $dollarRate, 2);
         }
+        if ($dollarPerCarat > 0 && $dollarRate <= 0) {
+            // Stand Dollar: Dollar/Ct is the deal price, INR/Ct and exchange rate stay blank.
+            $pricePerCtInr = 0.00;
+        }
 
         // Gross Payment
         $rawPayment = isset($colMap['payment']) ? str_replace(['₹', '$', ','], '', (string)($r[$colMap['payment']] ?? '')) : '';
-        $paymentAmount = is_numeric($rawPayment) && (float)$rawPayment > 0 ? round((float)$rawPayment, 2) : round($weight * $pricePerCtInr, 2);
+        if (is_numeric($rawPayment) && (float)$rawPayment > 0) {
+            $paymentAmount = round((float)$rawPayment, 2);
+        } elseif ($dollarPerCarat > 0 && $dollarRate <= 0) {
+            $paymentAmount = round($weight * $dollarPerCarat, 2);
+        } else {
+            $paymentAmount = round($weight * $pricePerCtInr, 2);
+        }
 
         // AC%
         $rawAc = isset($colMap['ac_percent']) ? str_replace(['%', ','], '', (string)($r[$colMap['ac_percent']] ?? '0')) : '0';
@@ -417,6 +428,7 @@ function parse_polish_sales_rows(array $rawRows): array {
             'dollar_per_carat' => $dollarPerCarat,
             'dollar_rate' => $dollarRate,
             'price_per_carat_inr' => $pricePerCtInr,
+            'payment_currency' => $paymentCurrency,
             'payment_amount' => $paymentAmount,
             'ac_percent' => $acPercent,
             'ac_amount' => $acAmount,
@@ -670,7 +682,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $dollarPerCarat = (float)$s['dollar_per_carat'];
                     $dollarRate = (float)$s['dollar_rate'];
                     $pricePerCtInr = (float)$s['price_per_carat_inr'];
-                    $paymentCurrency = ($dollarPerCarat > 0 && $dollarRate <= 0) ? 'USD' : 'INR';
+                    $paymentCurrency = !empty($s['payment_currency'])
+                        ? strtoupper(trim((string)$s['payment_currency']))
+                        : ($dollarPerCarat > 0 ? 'USD' : 'INR');
 
                     $paymentAmount = (float)$s['payment_amount'];
                     if ($paymentAmount <= 0) {
@@ -828,7 +842,7 @@ require_once __DIR__ . '/../../includes/header.php';
                             <label class="form-label fw-bold text-dark small mb-1">
                                 Excel અથવા Google Sheets માંથી ડેટા સિલેક્ટ કરી અહીં પેસ્ટ કરો (Ctrl+V):
                             </label>
-                            <textarea name="paste_data" rows="8" class="form-control font-mono small" placeholder="Sel Date&#9;Sell No&#9;Pocket No&#9;Pcs&#9;Weight&#9;Price Ct Dollar&#9;Dollar Rate&#9;Price Ct INR&#9;Payment&#9;AC%&#9;Brockerage%&#9;GST&#9;Net Payment&#9;Party&#9;Brocker&#9;Color Tag&#9;Product Tag&#9;Details&#10;2026-11-19&#9;P-INV-001&#9;STOCK 26&#9;1&#9;2.600&#9;550.00&#9;85.00&#9;46750.00&#9;121550.00&#9;1.00&#9;1.00&#9;0.25%&#9;121853.88&#9;Zeel Sagar Test&#9;Zeel Broker Test&#9;Fancy&#9;GIA Marquise&#9;Direct Sale"></textarea>
+                            <textarea name="paste_data" rows="8" class="form-control font-mono small" placeholder="Sel Date&#9;Sell No&#9;Pocket No&#9;Pcs&#9;Wt&#9;Price Ct Dollar&#9;Dollar Rate&#9;Price Ct INR&#9;Payment&#9;AC%&#9;Brockerage%&#9;GST&#9;Net Payment&#9;Party&#9;Brocker&#9;Color Tag&#9;Product Tag&#9;Info&#10;2026-11-19&#9;P-INV-001&#9;STOCK 26&#9;1&#9;2.600&#9;550.00&#9;85.00&#9;46750.00&#9;121550.00&#9;1.00&#9;1.00&#9;0.25%&#9;121853.88&#9;Zeel Sagar Test&#9;Zeel Broker Test&#9;Fancy&#9;GIA Marquise&#9;Direct Sale"></textarea>
                             <div class="form-text small text-muted">હેડર લાઇન સાથે કે હેડર વગર કોપી-પેસ્ટ કરી શકાય છે.</div>
                         </div>
                     </div>
@@ -893,7 +907,7 @@ require_once __DIR__ . '/../../includes/header.php';
                     <span class="badge bg-light text-muted">નંગ (Stones/Qty)</span>
                 </li>
                 <li class="list-group-item d-flex justify-content-between align-items-center px-0 py-1.5">
-                    <strong class="text-primary">5. Weight *</strong>
+                    <strong class="text-primary">5. Wt *</strong>
                     <span class="badge bg-primary-subtle text-primary">વજન (Ct)</span>
                 </li>
                 <li class="list-group-item d-flex justify-content-between align-items-center px-0 py-1.5">
@@ -902,7 +916,7 @@ require_once __DIR__ . '/../../includes/header.php';
                 </li>
                 <li class="list-group-item d-flex justify-content-between align-items-center px-0 py-1.5">
                     <strong>7. Payment</strong>
-                    <span class="badge bg-light text-muted">ગ્રોસ રકમ (Weight × Rate)</span>
+                    <span class="badge bg-light text-muted">ગ્રોસ રકમ (Wt × Rate)</span>
                 </li>
                 <li class="list-group-item d-flex justify-content-between align-items-center px-0 py-1.5">
                     <strong>8. AC%</strong>
@@ -945,7 +959,7 @@ require_once __DIR__ . '/../../includes/header.php';
                     <span class="badge bg-light text-muted">પ્રોડક્ટ ટેગ (Single/Parcel/GIA)</span>
                 </li>
                 <li class="list-group-item d-flex justify-content-between align-items-center px-0 py-1.5">
-                    <strong>18. Details</strong>
+                    <strong>18. Info</strong>
                     <span class="badge bg-light text-muted">વિગત / શેરો (Notes)</span>
                 </li>
             </ul>
@@ -984,14 +998,14 @@ foreach ($parsedData as $row) {
     </div>
     <div class="col-12 col-sm-6 col-md-3">
         <div class="stat-card-finora bg-white border p-3">
-            <div class="kpi-label">કુલ વજન (Total Weight)</div>
+            <div class="kpi-label">કુલ વજન (Total Wt)</div>
             <div class="kpi-value text-success font-mono"><?= format_carat($totalWt) ?></div>
             <div class="small text-muted mt-1"><?= number_format($totalPcs) ?> કુલ નંગ (Pcs)</div>
         </div>
     </div>
     <div class="col-12 col-sm-6 col-md-3">
         <div class="stat-card-finora bg-white border p-3">
-            <div class="kpi-label">કુલ નેટ રકમ (Net Amount)</div>
+            <div class="kpi-label">કુલ નેટ રકમ (Net Amt)</div>
             <div class="kpi-value text-dark font-mono"><?= format_inr($totalNet) ?></div>
             <div class="small text-muted mt-1">GST & દલાલી સાથે</div>
         </div>
@@ -1072,11 +1086,23 @@ foreach ($parsedData as $row) {
                             <td class="text-end font-mono fw-bold text-dark"><?= format_carat((float)$row['weight']) ?></td>
                             <td class="text-end font-mono text-dark">
                                 <?php if ((float)$row['dollar_per_carat'] > 0): ?>
-                                    <span class="text-muted small">$<?= number_format((float)$row['dollar_per_carat'], 2) ?></span><br>
+                                    <span class="text-success small fw-bold">$<?= number_format((float)$row['dollar_per_carat'], 2) ?> / Ct</span><br>
+                                    <?php if ((float)$row['dollar_rate'] > 0): ?>
+                                        <span class="text-muted small">₹<?= number_format((float)$row['price_per_carat_inr'], 2) ?> / Ct</span>
+                                    <?php else: ?>
+                                        <span class="badge bg-warning-subtle text-warning-emphasis border small">Stand Dollar</span>
+                                    <?php endif; ?>
+                                <?php else: ?>
+                                    <?= format_inr((float)$row['price_per_carat_inr']) ?>
                                 <?php endif; ?>
-                                <?= format_inr((float)$row['price_per_carat_inr']) ?>
                             </td>
-                            <td class="text-end font-mono text-muted"><?= format_inr((float)$row['payment_amount']) ?></td>
+                            <td class="text-end font-mono text-muted">
+                                <?php if (($row['payment_currency'] ?? 'INR') === 'USD'): ?>
+                                    $<?= number_format((float)$row['payment_amount'], 2) ?>
+                                <?php else: ?>
+                                    <?= format_inr((float)$row['payment_amount']) ?>
+                                <?php endif; ?>
+                            </td>
                             <td class="text-center font-mono small"><?= (float)$row['ac_percent'] > 0 ? (float)$row['ac_percent'] . '%' : '—' ?></td>
                             <td class="text-center font-mono small"><?= (float)$row['brokerage_percent'] > 0 ? (float)$row['brokerage_percent'] . '%' : '—' ?></td>
                             <td class="text-end font-mono small text-muted"><?= (float)$row['gst_amount'] > 0 ? format_inr((float)$row['gst_amount']) : '—' ?></td>

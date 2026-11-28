@@ -60,17 +60,17 @@ foreach ($sales as $s) {
 
 <!-- Master Sales Segmented Tab Bar -->
 <?= render_segmented_tabs([
-    ['url' => BASE_URL . '/modules/polish_sales/index.php', 'label' => 'Polish વેચાણ (Polish Sales)', 'icon' => 'shapes', 'count' => $polishSalesCount, 'active' => true],
-    ['url' => BASE_URL . '/modules/rough_sales/index.php', 'label' => 'Rough વેચાણ (Rough Sales)', 'icon' => 'gem', 'count' => $roughSalesCount],
+    ['url' => BASE_URL . '/modules/polish_sales/index.php', 'label' => 'પોલિશ વેચાણ', 'icon' => 'shapes', 'count' => $polishSalesCount, 'active' => true],
+    ['url' => BASE_URL . '/modules/rough_sales/index.php', 'label' => 'રફ વેચાણ', 'icon' => 'gem', 'count' => $roughSalesCount],
 ]) ?>
 
 <!-- Standardized Enterprise Page Header -->
 <?= render_page_header(
-    'Polish વેચાણ રજિસ્ટર (Polish Diamond Sales)',
+    'પોલિશ વેચાણ રજિસ્ટર',
     '',
     'hand-holding-dollar',
-    '<a href="' . BASE_URL . '/modules/reports/export.php?type=polish_sales' . (!empty($_SERVER['QUERY_STRING']) ? '&' . htmlspecialchars($_SERVER['QUERY_STRING']) : '') . '" class="btn btn-outline-success px-3 shadow-sm">' . svg_icon('file-excel', 'me-1') . 'Excel માં Export</a>' .
-    '<a href="' . BASE_URL . '/modules/polish_sales/create.php" class="btn btn-primary px-3 shadow-sm">' . svg_icon('plus', 'me-1') . 'નવું Polish વેચાણ</a>',
+    '<a href="' . BASE_URL . '/modules/reports/export.php?type=polish_sales' . (!empty($_SERVER['QUERY_STRING']) ? '&' . htmlspecialchars($_SERVER['QUERY_STRING']) : '') . '" class="btn btn-outline-success px-3 shadow-sm">' . svg_icon('file-excel', 'me-1') . 'Export</a>' .
+    '<a href="' . BASE_URL . '/modules/polish_sales/create.php" class="btn btn-primary px-3 shadow-sm">' . svg_icon('plus', 'me-1') . 'નવું પોલિશ વેચાણ</a>',
     'emerald'
 ) ?>
 
@@ -124,7 +124,7 @@ foreach ($sales as $s) {
                         <th>સ્ટોક પેકેટ</th>
                         <th>Pcs & વજન</th>
                         <th>ભાવ / Ct</th>
-                        <th>Net Amount</th>
+                        <th>Net Amt</th>
                         <th>Due Date</th>
                         <th>સ્થિતિ</th>
                         <th class="text-end table-actions">એક્શન</th>

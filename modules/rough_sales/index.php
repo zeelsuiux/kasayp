@@ -58,17 +58,17 @@ foreach ($sales as $s) {
 
 <!-- Master Sales Segmented Tab Bar -->
 <?= render_segmented_tabs([
-    ['url' => BASE_URL . '/modules/polish_sales/index.php', 'label' => 'Polish વેચાણ (Polish Sales)', 'icon' => 'shapes', 'count' => $polishSalesCount],
-    ['url' => BASE_URL . '/modules/rough_sales/index.php', 'label' => 'Rough વેચાણ (Rough Sales)', 'icon' => 'gem', 'count' => $roughSalesCount, 'active' => true],
+    ['url' => BASE_URL . '/modules/polish_sales/index.php', 'label' => 'પોલિશ વેચાણ', 'icon' => 'shapes', 'count' => $polishSalesCount],
+    ['url' => BASE_URL . '/modules/rough_sales/index.php', 'label' => 'રફ વેચાણ', 'icon' => 'gem', 'count' => $roughSalesCount, 'active' => true],
 ]) ?>
 
 <!-- Standardized Enterprise Page Header -->
 <?= render_page_header(
-    'Rough વેચાણ રજિસ્ટર (Rough Diamond Sales)',
+    'રફ વેચાણ રજિસ્ટર',
     '',
     'hand-holding-dollar',
-    '<a href="' . BASE_URL . '/modules/reports/export.php?type=rough_sales' . (!empty($_SERVER['QUERY_STRING']) ? '&' . htmlspecialchars($_SERVER['QUERY_STRING']) : '') . '" class="btn btn-outline-success px-3 shadow-sm">' . svg_icon('file-excel', 'me-1') . 'Excel માં Export</a>' .
-    '<a href="' . BASE_URL . '/modules/rough_sales/create.php" class="btn btn-primary px-3 shadow-sm">' . svg_icon('plus', 'me-1') . 'નવું Rough વેચાણ</a>',
+    '<a href="' . BASE_URL . '/modules/reports/export.php?type=rough_sales' . (!empty($_SERVER['QUERY_STRING']) ? '&' . htmlspecialchars($_SERVER['QUERY_STRING']) : '') . '" class="btn btn-outline-success px-3 shadow-sm">' . svg_icon('file-excel', 'me-1') . 'Export</a>' .
+    '<a href="' . BASE_URL . '/modules/rough_sales/create.php" class="btn btn-primary px-3 shadow-sm">' . svg_icon('plus', 'me-1') . 'નવું રફ વેચાણ</a>',
     'emerald'
 ) ?>
 
@@ -121,7 +121,7 @@ foreach ($sales as $s) {
                         <th>ગ્રાહક (Party) / દલાલ</th>
                         <th>Pcs & વજન (Carat)</th>
                         <th>ભાવ / Ct (INR)</th>
-                        <th>Net Amount (લેવાની રકમ)</th>
+                        <th>Net Amt (લેવાની રકમ)</th>
                         <th>Due Date</th>
                         <th>ચુકવણી સ્થિતિ</th>
                         <th class="text-end table-actions">એક્શન</th>

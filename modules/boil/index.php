@@ -46,7 +46,10 @@ $readyBoilCount = (int)$pdo->query("
     'Weekly Boil બેચ રજિસ્ટર (સાપ્તાહિક બોઈલ)',
     '',
     'fire-burner',
-    '<a href="' . BASE_URL . '/modules/boil/create.php" class="btn btn-primary px-3 shadow-sm">' . svg_icon('plus', 'me-1') . 'નવો Weekly Boil બેચ બનાવો</a>',
+    '<div class="d-flex flex-wrap gap-2">
+        <a href="' . BASE_URL . '/modules/boil/reassort.php" class="btn btn-outline-primary px-3 shadow-sm">' . svg_icon('recycle', 'me-1') . 'Re-Assort લિસ્ટ</a>
+        <a href="' . BASE_URL . '/modules/boil/create.php" class="btn btn-primary px-3 shadow-sm">' . svg_icon('plus', 'me-1') . 'નવો Weekly Boil બેચ બનાવો</a>
+    </div>',
     'rose'
 ) ?>
 

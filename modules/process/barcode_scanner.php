@@ -38,6 +38,7 @@ if (!empty($scannedBarcode)) {
         $histStmt->execute([$packet['id']]);
         $history = $histStmt->fetchAll();
     }
+
 }
 ?>
 
@@ -196,18 +197,34 @@ if (!empty($scannedBarcode)) {
                 </div>
                 <div class="finora-card-body p-4">
                     <div class="row g-3 mb-4">
-                        <div class="col-md-3">
+                        <div class="col-md-2">
                             <label class="form-label small fw-bold text-muted">ટાર્ગેટ સ્ટેજ *</label>
                             <select id="rapid_target_stage" class="form-select fw-semibold">
-                                <option value="__NEXT__">→ આગળનું સ્ટેજ (Auto Next Stage)</option>
                                 <?php foreach ($scannerStages as $idx => $stg): ?>
-                                    <option value="<?= e($stg['stage_code']) ?>">
+                                    <option value="<?= e($stg['stage_code']) ?>" data-party-role="<?= e(get_processing_stage_party_role($stg) ?? '') ?>">
                                         <?= ($idx + 1) ?>. <?= e($stg['stage_name']) ?>
                                     </option>
                                 <?php endforeach; ?>
                             </select>
                         </div>
-                        <div class="col-md-4">
+                        <div class="col-md-2" id="rapid_factory_type_wrap" style="display:none;">
+                            <label class="form-label small fw-bold text-muted">Factory ભાવ પ્રકાર</label>
+                            <select id="rapid_factory_type" class="form-select">
+                                <option value="">પસંદ કરો...</option>
+                                <option value="scap">SCAP (Per Pcs)</option>
+                                <option value="coating">Coating (Per Weight)</option>
+                                <option value="normal">Normal (Per Weight)</option>
+                            </select>
+                        </div>
+                        <div class="col-md-3" id="rapid_polish_billing_wrap" style="display:none;">
+                            <label class="form-label small fw-bold text-muted">Polish ભાવ પ્રકાર</label>
+                            <div class="d-flex flex-wrap gap-1">
+                                <label class="px-2 py-1 border rounded-pill small"><input type="radio" name="rapid_polish_billing_type" value="scap" class="form-check-input me-1">Pcs</label>
+                                <label class="px-2 py-1 border rounded-pill small"><input type="radio" name="rapid_polish_billing_type" value="coating" class="form-check-input me-1">Coating</label>
+                                <label class="px-2 py-1 border rounded-pill small"><input type="radio" name="rapid_polish_billing_type" value="normal" class="form-check-input me-1">Normal</label>
+                            </div>
+                        </div>
+                        <div class="col-md-3">
                             <label class="form-label small fw-bold text-muted">કારખાનું / પાર્ટી</label>
                             <select id="rapid_party_id" class="form-select tom-select-search">
                                 <option value="0">હાલનું જ રાખો (Keep Current)</option>
@@ -234,6 +251,11 @@ if (!empty($scannedBarcode)) {
                             <label class="form-label small fw-bold text-muted">નોંધ (Optional)</label>
                             <input type="text" id="rapid_remarks" class="form-control" placeholder="બેચ / રિમાર્ક્સ...">
                         </div>
+                    </div>
+
+                    <div id="rapid_repairing_notice" class="alert alert-primary rounded-4 py-2 px-3 small fw-semibold mb-3 d-flex align-items-center gap-2" style="display: none;">
+                        <?= svg_icon('circle-info', 'text-primary flex-shrink-0', 16) ?>
+                        <span><strong>રીપેરિંગ પોલિશ:</strong> હીરો જે કારખાનામાં ગયો હતો તે જ કારખાને આપોઆપ એસાઇન થશે (કોઈ વધારાનો ચાર્જ થશે નહીં - ₹0.00).</span>
                     </div>
 
                     <div class="p-4 rounded-4 bg-light border text-center">
@@ -375,10 +397,12 @@ function submitRapidBarcodeScan() {
     if (!code) return;
 
     const targetStage = document.getElementById('rapid_target_stage').value;
+    const factoryType = document.getElementById('rapid_factory_type').value;
     const partyId = document.getElementById('rapid_party_id').value || '0';
     const location = document.getElementById('rapid_location').value;
     const remarks = document.getElementById('rapid_remarks').value.trim();
     const csrfToken = document.getElementById('rapid_csrf').value;
+
 
     rapidScanBusy = true;
     input.value = '';
@@ -387,10 +411,12 @@ function submitRapidBarcodeScan() {
     postData.append('csrf_token', csrfToken);
     postData.append('barcode', code);
     postData.append('target_stage', targetStage);
-    if (targetStage === '__NEXT__') {
-        postData.append('action_mode', 'next_stage');
-    }
+    postData.append(
+        'polish_billing_type',
+        document.querySelector('#rapid_polish_billing_wrap input[type="radio"]:checked')?.value || ''
+    );
     postData.append('assigned_party_id', partyId);
+    postData.append('assigned_factory_type', factoryType);
     postData.append('current_location', location);
     postData.append('remarks', remarks);
 
@@ -408,7 +434,7 @@ function submitRapidBarcodeScan() {
             playSound('success');
             const p = data.updated_packets[0];
             rapidScanCount++;
-            rapidScanWeight += (parseFloat(p.weight) || 0);
+            rapidScanWeight += (parseFloat(p.Wt) || 0);
             document.getElementById('rapid_stat_count').textContent = rapidScanCount + ' સ્કેન';
             document.getElementById('rapid_stat_weight').textContent = rapidScanWeight.toFixed(3) + ' ct';
             showRapidAlert(true, data.message || `${p.packet_no} ટ્રાન્સફર થયું`);
@@ -421,8 +447,9 @@ function submitRapidBarcodeScan() {
                 packet_no: p.packet_no,
                 old_stage: p.old_stage,
                 new_stage: p.new_stage_title || p.new_stage,
-                weight: p.weight,
+                Wt: p.Wt,
                 old_party_id: p.old_party_id || '0',
+                old_factory_type: p.old_factory_type || '',
                 old_location: p.old_location || 'Surat',
                 time: nowTime
             });
@@ -442,7 +469,7 @@ function submitRapidBarcodeScan() {
                         ${window.svgIcon ? window.svgIcon('arrow-right', 'text-muted mx-1', 12) : '->'}
                         <span class="finora-pill finora-pill-green font-mono">${escapeScannerHtml(p.new_stage_title || p.new_stage)}</span>
                     </td>
-                    <td class="text-end font-mono fw-bold text-primary">${(parseFloat(p.weight) || 0).toFixed(3)} ct</td>
+                    <td class="text-end font-mono fw-bold text-primary">${(parseFloat(p.Wt) || 0).toFixed(3)} ct</td>
                     <td class="small">${escapeScannerHtml(p.party_name || 'ઇન-હાઉસ')} &bull; <span class="text-muted">${escapeScannerHtml(p.new_location || 'Surat')}</span></td>
                     <td class="pe-4 font-mono small text-muted">${nowTime}</td>
                 `;
@@ -468,6 +495,24 @@ function submitRapidBarcodeScan() {
         input.focus();
     });
 }
+
+function toggleRapidFactoryType() {
+    const stage = document.getElementById('rapid_target_stage');
+    const typeWrap = document.getElementById('rapid_factory_type_wrap');
+    const polishWrap = document.getElementById('rapid_polish_billing_wrap');
+    const repairingNotice = document.getElementById('rapid_repairing_notice');
+    const targetCode = String(stage?.value || '').toLowerCase();
+    const role = stage?.selectedOptions[0]?.getAttribute('data-party-role') || '';
+    const show = String(stage?.value || '').toLowerCase() === 'polished'
+        && role === 'outsource_factory';
+    if (typeWrap) typeWrap.style.display = show ? 'block' : 'none';
+    if (polishWrap) polishWrap.style.display =
+        ['boil', 'weekly_boil', 'boil_polish'].includes(targetCode) ? 'block' : 'none';
+    if (repairingNotice) repairingNotice.style.display = targetCode === 'repairing' ? 'flex' : 'none';
+}
+
+document.getElementById('rapid_target_stage')?.addEventListener('change', toggleRapidFactoryType);
+toggleRapidFactoryType();
 
 // ----------------------------------------------------------------------
 // Last 5 Scans & Undo System
@@ -505,7 +550,7 @@ function renderLast5Scans() {
                 <span class="finora-pill finora-pill-slate font-mono">${escapeScannerHtml(item.old_stage)}</span>
                 <span class="text-muted">&rarr;</span>
                 <span class="finora-pill finora-pill-green font-mono">${escapeScannerHtml(item.new_stage)}</span>
-                <span class="font-mono text-primary fw-bold small">${(parseFloat(item.weight) || 0).toFixed(3)} ct</span>
+                <span class="font-mono text-primary fw-bold small">${(parseFloat(item.Wt) || 0).toFixed(3)} ct</span>
             </div>
             <button type="button" class="btn btn-sm btn-outline-danger scanner-btn-touch d-inline-flex align-items-center gap-1" onclick="undoLastScan(${idx})" title="આ સ્કેન રદ કરી જૂના સ્ટેજમાં પાછું લો">
                 <span>અનડૂ (Undo)</span>
@@ -518,16 +563,17 @@ function renderLast5Scans() {
 function undoLastScan(idx) {
     if (!last5Scans[idx]) return;
     const item = last5Scans[idx];
-    if (!confirm(`શું તમે હીરો ${item.packet_no} નું સ્ટેજ પાછું '${item.old_stage}' કરવા માંગો છો?`)) {
-        return;
-    }
+    erpConfirmAction(`${item.packet_no} નું stage '${item.old_stage}' પર Undo કરો?`, () => undoLastScanConfirmed(idx, item), {danger:true});
+}
 
+function undoLastScanConfirmed(idx, item) {
     const csrfToken = document.getElementById('rapid_csrf').value;
     const postData = new URLSearchParams();
     postData.append('csrf_token', csrfToken);
     postData.append('barcode', item.barcode);
     postData.append('target_stage', item.old_stage);
     postData.append('assigned_party_id', item.old_party_id || '0');
+    postData.append('assigned_factory_type', item.old_factory_type || '');
     postData.append('current_location', item.old_location || 'Surat');
     postData.append('remarks', 'Undo from Barcode Terminal');
 

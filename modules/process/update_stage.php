@@ -38,24 +38,131 @@ $galaxyVendors = $pdo->query("SELECT id, party_name FROM parties WHERE party_typ
 $lsVendors = $pdo->query("SELECT id, party_name FROM parties WHERE party_type IN ('outsource_ls', 'both') ORDER BY party_name ASC")->fetchAll();
 $factoryVendors = $pdo->query("SELECT id, party_name FROM parties WHERE party_type IN ('outsource_factory', 'both') ORDER BY party_name ASC")->fetchAll();
 $activeStagesList = get_active_processing_stages();
+$previousFactory = get_packet_previous_factory($pdo, (int)$packet['id']);
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     validate_csrf();
 
     $newStage = $_POST['target_stage'] ?? $packet['current_stage'];
     $location = $_POST['current_location'] ?? $packet['current_location'];
+    $targetStageCode = strtolower(trim((string)$newStage));
+    $isRepairing = in_array($targetStageCode, ['repairing', 'repairing_polished', 'repair'], true);
+
     $rawPartyId = !empty($_POST['assigned_party_id']) ? (int)$_POST['assigned_party_id'] : 0;
+    if ($isRepairing) {
+        $prevFactory = get_packet_previous_factory($pdo, (int)$packet['id']);
+        if ($prevFactory && !empty($prevFactory['party_id'])) {
+            $rawPartyId = (int)$prevFactory['party_id'];
+        }
+    }
+
     $validPartyId = null;
+    $selectedParty = null;
     if ($rawPartyId > 0) {
-        $chkP = $pdo->prepare("SELECT id FROM parties WHERE id = ?");
+        $chkP = $pdo->prepare("SELECT id, party_type, roles FROM parties WHERE id = ?");
         $chkP->execute([$rawPartyId]);
-        if ($chkP->fetchColumn()) {
+        $selectedParty = $chkP->fetch(PDO::FETCH_ASSOC);
+        if ($selectedParty) {
             $validPartyId = $rawPartyId;
         }
     }
+    if ($selectedParty && $newStage !== 'reassort') {
+        foreach ($activeStagesList as $stage) {
+            if ((string)($stage['stage_code'] ?? '') === (string)$newStage && !party_can_handle_processing_stage($selectedParty, $stage)) {
+                set_flash('error', 'પસંદ કરેલ પાર્ટી આ ટાર્ગેટ સ્ટેજ માટે માન્ય નથી. યોગ્ય સ્ટેજની પાર્ટી પસંદ કરો.');
+                header('Location: ' . BASE_URL . '/modules/process/update_stage.php?id=' . (int)$packet['id']);
+                exit;
+            }
+        }
+    }
     $partyId = $validPartyId;
-    $cost = (float)($_POST['stage_cost'] ?? 0.00);
+    $assignedFactoryType = null;
+    if ($partyId !== null && !$isRepairing) {
+        foreach ($activeStagesList as $stage) {
+            if ((string)($stage['stage_code'] ?? '') === (string)$newStage
+                && get_processing_stage_party_role($stage) === 'outsource_factory') {
+                $requestedFactoryType = trim((string)($_POST['assigned_factory_type'] ?? ''));
+                $weightForFactory = (float)(($packet['polish_weight'] > 0)
+                    ? $packet['polish_weight']
+                    : (($packet['current_weight'] > 0) ? $packet['current_weight'] : $packet['weight']));
+                $factoryResolution = resolve_outsource_factory_type(
+                    $pdo,
+                    $rawPartyId,
+                    $weightForFactory,
+                    $requestedFactoryType
+                );
+                if ($factoryResolution['needs_selection']) {
+                    $types = array_map('strtoupper', $factoryResolution['matched_types']);
+                    set_flash('error', 'આ વજન માટે ' . ($types !== [] ? implode(' અથવા ', $types) : 'SCAP, Coating અથવા Normal') . 'માંથી ભાવ પ્રકાર પસંદ કરો.');
+                    header('Location: ' . BASE_URL . '/modules/process/update_stage.php?id=' . (int)$packet['id']);
+                    exit;
+                }
+                if ($factoryResolution['type'] === '') {
+                    set_flash('error', 'આ વજન માટે Factory Size Range મળ્યું નથી.');
+                    header('Location: ' . BASE_URL . '/modules/process/update_stage.php?id=' . (int)$packet['id']);
+                    exit;
+                }
+                $assignedFactoryType = $factoryResolution['type'];
+                break;
+            }
+        }
+    }
+    $cost = $isRepairing ? 0.00 : (float)($_POST['stage_cost'] ?? 0.00);
     $remarks = trim($_POST['remarks'] ?? '');
+    $returnDate = trim((string)($_POST['return_date'] ?? ''));
+    if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $returnDate)) {
+        $dateStmt = $pdo->prepare("
+            SELECT return_date FROM diamond_stage_history
+            WHERE packet_id = ? AND stage_code = ?
+              AND return_date IS NOT NULL AND return_date != ''
+            ORDER BY id DESC LIMIT 1
+        ");
+        $dateStmt->execute([$packet['id'], (string)$packet['current_stage']]);
+        $returnDate = (string)$dateStmt->fetchColumn();
+    }
+    if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $returnDate)) {
+        $returnDate = date('Y-m-d');
+    }
+
+    $oldStage = strtolower(trim((string)($packet['current_stage'] ?? '')));
+    $targetStageCode = strtolower(trim((string)$newStage));
+    if ($oldStage === 'sarin' && $targetStageCode === 'factory') {
+        $shapeValue = trim((string)($packet['expected_shape'] ?? ''));
+        if ($shapeValue === '') {
+            set_flash('error', 'Sarinથી Factory મોકલતા પહેલાં Predicted Shape fill કરવી ફરજિયાત છે.');
+            header('Location: ' . BASE_URL . '/modules/process/update_stage.php?id=' . (int)$packet['id']);
+            exit;
+        }
+    }
+    if ($oldStage === 'polished'
+        && in_array($targetStageCode, ['boil', 'weekly_boil', 'boil_polish'], true)) {
+        $polishBillingType = strtolower(trim((string)($_POST['polish_billing_type'] ?? '')));
+        if (!in_array($polishBillingType, ['scap', 'coating', 'normal'], true)) {
+            set_flash('error', 'Polishedથી Boiling માટે Pcs/Coating/Normal ભાવ પ્રકાર પસંદ કરો.');
+            header('Location: ' . BASE_URL . '/modules/process/update_stage.php?id=' . (int)$packet['id']);
+            exit;
+        }
+        $assignedFactoryType = $polishBillingType;
+    }
+    $lotStageActive = false;
+    foreach ($activeStagesList as $activeStage) {
+        $stageCode = strtolower(trim((string)($activeStage['stage_code'] ?? '')));
+        $stageName = strtolower(trim((string)($activeStage['stage_name'] ?? '')));
+        if (($stageCode === 'lot' || str_contains($stageName, 'lot')) && $oldStage === $stageCode) {
+            $lotStageActive = true;
+            break;
+        }
+    }
+    $packetWeight = max(
+        (float)($packet['weight'] ?? 0),
+        (float)($packet['current_weight'] ?? 0),
+        (float)($packet['polish_weight'] ?? 0)
+    );
+    if ($lotStageActive && $targetStageCode !== $oldStage && $packetWeight <= 0) {
+        set_flash('error', 'Lot stage માં વજન ફરજિયાત છે. આગળના stage માં જવા પહેલાં હીરાનું Pcs weight નાખો.');
+        header('Location: ' . BASE_URL . '/modules/process/update_stage.php?id=' . (int)$packet['id']);
+        exit;
+    }
 
     // Planner specific
     $shape = !empty($_POST['expected_shape']) ? trim($_POST['expected_shape']) : $packet['expected_shape'];
@@ -74,6 +181,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     try {
         $pdo->beginTransaction();
+
 
         if ($newStage === 'reassort') {
             $isBoilReturn = in_array(strtolower((string)($packet['current_stage'] ?? '')), ['boil', 'boil_return', 'polish_return', 'boil_polish', 'weekly_boil'], true);
@@ -122,6 +230,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             current_stage = ?,
             current_location = ?,
             assigned_party_id = ?,
+            assigned_factory_type = ?,
             expected_shape = ?,
             can_make_second_part = ?,
             secondary_shape = ?,
@@ -135,16 +244,49 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $finalPktWeight = ($usePartWeight > 0 && $usePartWeight < (float)$packet['weight']) ? $usePartWeight : (float)$packet['weight'];
 
         $upd->execute([
-            $newStage, $location, $partyId, $shape, $canMakeSecond, $secondaryShape,
+            $newStage, $location, $partyId, $assignedFactoryType, $shape, $canMakeSecond, $secondaryShape,
             $lsRequired, $lsStatus, $finalPktWeight, $polishWeight, $topsWeight, $packet['id']
         ]);
 
+        $rateSnapshotJson = null;
+        if ($partyId !== null) {
+            $snapshotStage = ['stage_code' => $targetStageCode];
+            foreach ($activeStagesList as $activeStage) {
+                if (strtolower(trim((string)($activeStage['stage_code'] ?? ''))) === $targetStageCode) {
+                    $snapshotStage = $activeStage;
+                    break;
+                }
+            }
+            $rateSnapshot = get_outsource_packet_rate_snapshot(
+                $pdo,
+                (int)$partyId,
+                $snapshotStage,
+                (float)($polishWeight > 0 ? $polishWeight : $finalPktWeight),
+                max(0, (int)($packet['pcs'] ?? 0)),
+                (string)($assignedFactoryType ?? '')
+            );
+            if ($rateSnapshot !== null) {
+                if ($isRepairing) {
+                    $rateSnapshot['rate'] = 0.0;
+                    $rateSnapshot['amount'] = 0.0;
+                    $rateSnapshot['note'] = 'રિપેરિંગનો કોઈ વધારાનો ચાર્જ નથી (Free Repairing)';
+                    $cost = 0.00;
+                }
+                $rateSnapshotJson = json_encode($rateSnapshot, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+                if (!$isRepairing && $cost <= 0 && !empty($rateSnapshot['amount'])) {
+                    $cost = (float)$rateSnapshot['amount'];
+                }
+            }
+        }
+
         // Insert into packet_process_history
-        $hist = $pdo->prepare("INSERT INTO packet_process_history (packet_id, stage, action, party_id, input_weight, output_weight, tops_weight, cost, details, logged_by)
-                               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+        $histRemarks = ($isRepairing ? '[રીપેરિંગ - કોઈ વધારાનો ચાર્જ નહીં] ' : '') . $remarks;
+        $hist = $pdo->prepare("INSERT INTO packet_process_history
+                               (packet_id, stage, action, party_id, input_weight, output_weight, tops_weight, cost, outsource_rate_snapshot, details, logged_by)
+                               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
         $hist->execute([
             $packet['id'], $newStage, 'Stage Update', $partyId, $packet['weight'],
-            ($polishWeight > 0 ? $polishWeight : $finalPktWeight), $topsWeight, $cost, $remarks, $user['id']
+            ($polishWeight > 0 ? $polishWeight : $finalPktWeight), $topsWeight, $cost, $rateSnapshotJson, $histRemarks, $user['id']
         ]);
 
         // Auto update Kapan stage costs
@@ -184,7 +326,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $topsWeight,
             0.0,
             $location,
-            $remarks
+            $remarks,
+            $returnDate
         );
 
         if ($newStage !== $packet['current_stage']) {
@@ -370,11 +513,11 @@ require_once __DIR__ . '/../../includes/header.php';
                     <?= csrf_field() ?>
 
                     <div class="row g-3 mb-3">
-                        <div class="col-md-6">
-                            <label class="form-label small fw-bold text-muted">આગળનું સ્ટેજ પસંદ કરો *</label>
-                            <select name="target_stage" id="updateTargetStageSelect" class="form-select fw-bold text-primary" required onchange="document.getElementById('full_reassort_box').style.display = (this.value === 'reassort') ? 'block' : 'none'">
+                        <div class="col-md-4">
+                            <label class="form-label small fw-bold text-muted">ટાર્ગેટ સ્ટેજ પસંદ કરો *</label>
+                            <select name="target_stage" id="updateTargetStageSelect" class="form-select fw-bold text-primary" required onchange="document.getElementById('full_reassort_box').style.display = (this.value === 'reassort') ? 'block' : 'none'; updateFactoryTypeVisibility()">
                                 <?php foreach ($activeStagesList as $idx => $stg): ?>
-                                    <option value="<?= e($stg['stage_code']) ?>" <?= $packet['current_stage'] === $stg['stage_code'] ? 'selected' : '' ?>>
+                                    <option value="<?= e($stg['stage_code']) ?>" data-party-role="<?= e(get_processing_stage_party_role($stg) ?? '') ?>" <?= $packet['current_stage'] === $stg['stage_code'] ? 'selected' : '' ?>>
                                         <?= ($idx + 1) ?>. <?= e($stg['stage_name']) ?> (<?= e(($stg['default_location'] ?? '') ?: 'In House') ?>)
                                     </option>
                                 <?php endforeach; ?>
@@ -385,7 +528,7 @@ require_once __DIR__ . '/../../includes/header.php';
                                 <?php endif; ?>
                             </select>
                         </div>
-                        <div class="col-md-6">
+                        <div class="col-md-4">
                             <label class="form-label small fw-bold text-muted">જગ્યા *</label>
                             <select name="current_location" id="updateStageLocationSelect" class="form-select">
                                 <option value="Surat" <?= $packet['current_location'] === 'Surat' ? 'selected' : '' ?>>Surat Office</option>
@@ -415,6 +558,21 @@ require_once __DIR__ . '/../../includes/header.php';
                             </div>
                         </div>
                         <small class="text-muted d-block">સેવ કરતાં જ આ પેકેટ જૂની કાપનમાંથી નીકળી જશે અને નવા લોટ સાથે Assort પેજ પર જશે.</small>
+                    </div>
+
+                    <!-- Repairing Polished Notice -->
+                    <div id="repairingNoticeWrap" class="p-3 rounded-4 border border-primary-subtle bg-primary-subtle mb-3 text-primary" style="display: <?= (strtolower((string)$packet['current_stage']) === 'repairing') ? 'block' : 'none' ?>;">
+                        <div class="fw-bold d-flex align-items-center gap-2 mb-1">
+                            <?= svg_icon('circle-info', 'text-primary', 16) ?>
+                            <span>રીપેરિંગ પોલિશ (Repairing Polished)</span>
+                        </div>
+                        <div class="small">
+                            <?php if ($previousFactory): ?>
+                                આ હીરો અગાઉ જે કારખાનામાં ગયો હતો (<strong><?= e($previousFactory['party_name']) ?></strong>) તેને <strong>આપોઆપ એસાઇન થશે</strong> અને તેનો <strong>કોઈ વધારાનો ચાર્જ થશે નહીં (₹0.00)</strong>.
+                            <?php else: ?>
+                                આ હીરો અગાઉ જે કારખાનામાં ગયો હતો તેને આપોઆપ એસાઇન થશે અને તેનો <strong>કોઈ વધારાનો ચાર્જ થશે નહીં (₹0.00)</strong>.
+                            <?php endif; ?>
+                        </div>
                     </div>
 
                     <!-- Searchable Factory / Workshop Section -->
@@ -505,6 +663,38 @@ require_once __DIR__ . '/../../includes/header.php';
                         </div>
                     </div>
 
+                    <div class="mb-3" id="assignedFactoryTypeWrap" style="display:none;">
+                        <label for="assignedFactoryType" class="form-label small fw-bold text-muted">કારખાનાનો ભાવ પ્રકાર</label>
+                        <div id="assignedFactoryType" class="d-flex flex-wrap gap-2">
+                            <label class="px-3 py-2 border rounded-pill">
+                                <input type="radio" name="assigned_factory_type" value="scap" class="form-check-input me-1" <?= ($packet['assigned_factory_type'] ?? '') === 'scap' ? 'checked' : '' ?>> SCAP
+                            </label>
+                            <label class="px-3 py-2 border rounded-pill">
+                                <input type="radio" name="assigned_factory_type" value="coating" class="form-check-input me-1" <?= ($packet['assigned_factory_type'] ?? '') === 'coating' ? 'checked' : '' ?>> Coating
+                            </label>
+                            <label class="px-3 py-2 border rounded-pill">
+                                <input type="radio" name="assigned_factory_type" value="normal" class="form-check-input me-1" <?= ($packet['assigned_factory_type'] ?? '') === 'normal' ? 'checked' : '' ?>> Normal
+                            </label>
+                        </div>
+                    </div>
+
+                    <?php if (strtolower((string)$packet['current_stage']) === 'polished'): ?>
+                    <div class="mb-3" id="polishBillingTypeWrap" style="display:none;">
+                        <label class="form-label small fw-bold text-muted">Polish ભાવ પ્રકાર</label>
+                        <div class="d-flex flex-wrap gap-2">
+                            <label class="px-3 py-2 border rounded-pill">
+                                <input type="radio" name="polish_billing_type" value="scap" class="form-check-input me-1"> Pcs Wise
+                            </label>
+                            <label class="px-3 py-2 border rounded-pill">
+                                <input type="radio" name="polish_billing_type" value="coating" class="form-check-input me-1"> Coating
+                            </label>
+                            <label class="px-3 py-2 border rounded-pill">
+                                <input type="radio" name="polish_billing_type" value="normal" class="form-check-input me-1"> Normal
+                            </label>
+                        </div>
+                    </div>
+                    <?php endif; ?>
+
                     <!-- Stage 2: Planner Specific -->
                     <div class="p-3 bg-light rounded-4 border mb-3">
                         <h6 class="fw-bold text-primary mb-2 d-flex align-items-center gap-1.5"><?= svg_icon('compass-drafting', '', 15) ?>Planner નોંધ</h6>
@@ -574,7 +764,7 @@ require_once __DIR__ . '/../../includes/header.php';
                         <div class="row g-3">
                             <div class="col-md-4">
                                 <label class="form-label small fw-bold text-muted">જવાબદાર પાર્ટી</label>
-                                <select name="assigned_party_id" class="form-select">
+                                <select id="stageAssignedPartySelect" class="form-select" onchange="document.getElementById('assignedPartySelect').value = this.value; updateFactoryTypeVisibility()">
                                     <option value="">પાર્ટી પસંદ કરો...</option>
                                     <optgroup label="Galaxy Scanners">
                                         <?php foreach ($galaxyVendors as $gv): ?>
@@ -653,6 +843,10 @@ function selectUpdateParty(el) {
 
     const partyId = el.getAttribute('data-party-id') || '';
     document.getElementById('assignedPartySelect').value = partyId;
+    const stagePartySelect = document.getElementById('stageAssignedPartySelect');
+    if (stagePartySelect) {
+        stagePartySelect.value = partyId;
+    }
 
     const city = el.getAttribute('data-city');
     const locSelect = document.getElementById('updateStageLocationSelect');
@@ -664,6 +858,47 @@ function selectUpdateParty(el) {
             }
         }
     }
+    updateFactoryTypeVisibility();
+}
+
+function updateFactoryTypeVisibility() {
+    const stage = document.getElementById('updateTargetStageSelect');
+    const party = document.getElementById('assignedPartySelect');
+    const wrap = document.getElementById('assignedFactoryTypeWrap');
+    const polishWrap = document.getElementById('polishBillingTypeWrap');
+    const repairingWrap = document.getElementById('repairingNoticeWrap');
+    const targetCode = String(stage?.value || '').toLowerCase();
+    const isPolished = <?= json_encode(strtolower((string)$packet['current_stage']) === 'polished') ?>;
+    const isRepairing = targetCode === 'repairing';
+
+    if (repairingWrap) repairingWrap.style.display = isRepairing ? 'block' : 'none';
+
+    if (isRepairing) {
+        const prevFactoryId = <?= json_encode((int)($previousFactory['party_id'] ?? 0)) ?>;
+        if (prevFactoryId) {
+            const partyEl = document.querySelector(`#upd_party_list .qmodal-party-item[data-party-id="${prevFactoryId}"]`);
+            if (partyEl) selectUpdateParty(partyEl);
+        }
+        const costInput = document.getElementById('stage_cost_input');
+        if (costInput) {
+            costInput.value = '0.00';
+            costInput.readOnly = true;
+        }
+        const labourInfo = document.getElementById('stage_labour_info');
+        if (labourInfo) {
+            labourInfo.innerHTML = '<span class="text-success fw-bold">રીપેરિંગનો કોઈ વધારાનો ચાર્જ નથી (₹0.00)</span>';
+        }
+    } else {
+        const costInput = document.getElementById('stage_cost_input');
+        if (costInput && costInput.readOnly) costInput.readOnly = false;
+    }
+
+    const polishTarget = ['boil', 'weekly_boil', 'boil_polish'].includes(targetCode);
+    if (polishWrap) polishWrap.style.display = (isPolished && polishTarget) ? 'block' : 'none';
+    const isPolishedAssignment = targetCode === 'polished'
+        && stage?.selectedOptions[0]?.getAttribute('data-party-role') === 'outsource_factory'
+        && Boolean(party?.value);
+    if (wrap) wrap.style.display = isPolishedAssignment ? 'block' : 'none';
 }
 
 function clearUpdatePartySearch() {
@@ -750,6 +985,8 @@ function calcStageLabour(overrideBelow, overrideAbove) {
     if (costInput) costInput.value = totalCost.toFixed(2);
     if (info) info.innerHTML = `<strong>ગણતરી:</strong> ${label}`;
 }
+
+updateFactoryTypeVisibility();
 </script>
 
 <?php require_once __DIR__ . '/../../includes/footer.php'; ?>

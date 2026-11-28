@@ -12,11 +12,16 @@ require_once __DIR__ . '/../../includes/auth.php';
 require_once __DIR__ . '/../../includes/csrf.php';
 require_once __DIR__ . '/../../includes/helpers.php';
 
-require_role(['admin']);
+require_login();
 $user = current_user();
 
-$pdo = getDbConnection();
 $activeTab = $_GET['tab'] ?? 'part_names';
+$isLanguageTab = $activeTab === 'language';
+if (!$isLanguageTab) {
+    require_role(['admin']);
+}
+
+$pdo = getDbConnection();
 if ($activeTab === 'part_types') {
     $activeTab = 'part_names';
 }
@@ -25,6 +30,23 @@ if ($activeTab === 'part_types') {
 if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
     validate_csrf();
     $action = $_POST['action'] ?? '';
+
+    if ($action === 'save_language_preference') {
+        $language = $_POST['preferred_language'] ?? null;
+        if (!is_string($language) || !array_key_exists($language, ui_languages())) {
+            set_flash('error', 'Choose a supported language.');
+        } else {
+            $stmt = $pdo->prepare('UPDATE users SET preferred_language = ? WHERE id = ?');
+            $stmt->execute([$language, $user['id']]);
+            $_SESSION['preferred_language'] = $language;
+            log_activity('Language Preference Updated', 'Settings', (int)$user['id'], 'Updated UI language to ' . $language);
+            set_flash('success', 'Language saved.');
+        }
+        header('Location: ' . BASE_URL . '/modules/admin/settings.php?tab=language');
+        exit;
+    }
+
+    require_role(['admin']);
 
     // --- 1. Add Part Name ---
     if ($action === 'add_part_name') {
@@ -997,10 +1019,10 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
     // --- 11. Color Master: Add Color Tag ---
     if ($action === 'add_color_tag') {
         $category = trim($_POST['category'] ?? 'gia');
-        if (!in_array($category, ['gia', 'polish'])) {
+        if (!in_array($category, ['gia', 'polish', 'rough'])) {
             $category = 'gia';
         }
-        $tab = ($category === 'gia') ? 'gia_colors' : 'polish_colors';
+        $tab = ($category === 'gia') ? 'gia_colors' : (($category === 'rough') ? 'rough_colors' : 'polish_colors');
         $tagName = trim($_POST['tag_name'] ?? '');
         $tagCode = trim($_POST['tag_code'] ?? '');
         $colorHex = trim($_POST['color_hex'] ?? '#94a3b8');
@@ -1032,10 +1054,10 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
     if ($action === 'edit_color_tag') {
         $id = (int)($_POST['id'] ?? 0);
         $category = trim($_POST['category'] ?? 'gia');
-        if (!in_array($category, ['gia', 'polish'])) {
+        if (!in_array($category, ['gia', 'polish', 'rough'])) {
             $category = 'gia';
         }
-        $tab = ($category === 'gia') ? 'gia_colors' : 'polish_colors';
+        $tab = ($category === 'gia') ? 'gia_colors' : (($category === 'rough') ? 'rough_colors' : 'polish_colors');
         $tagName = trim($_POST['tag_name'] ?? '');
         $tagCode = trim($_POST['tag_code'] ?? '');
         $colorHex = trim($_POST['color_hex'] ?? '#94a3b8');
@@ -1064,7 +1086,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
     if ($action === 'toggle_color_tag_status') {
         $id = (int)($_POST['id'] ?? 0);
         $category = trim($_POST['category'] ?? 'gia');
-        $tab = ($category === 'gia') ? 'gia_colors' : 'polish_colors';
+        $tab = ($category === 'gia') ? 'gia_colors' : (($category === 'rough') ? 'rough_colors' : 'polish_colors');
         $st = $pdo->prepare("SELECT status, tag_name FROM master_color_tags WHERE id = ?");
         $st->execute([$id]);
         $row = $st->fetch();
@@ -1083,7 +1105,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
     if ($action === 'delete_color_tag') {
         $id = (int)($_POST['id'] ?? 0);
         $category = trim($_POST['category'] ?? 'gia');
-        $tab = ($category === 'gia') ? 'gia_colors' : 'polish_colors';
+        $tab = ($category === 'gia') ? 'gia_colors' : (($category === 'rough') ? 'rough_colors' : 'polish_colors');
         $st = $pdo->prepare("SELECT tag_name FROM master_color_tags WHERE id = ?");
         $st->execute([$id]);
         $row = $st->fetch();
@@ -1101,10 +1123,10 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
     // --- Color Master: Add Color Description ---
     if ($action === 'add_color_description') {
         $category = trim($_POST['category'] ?? 'gia');
-        if (!in_array($category, ['gia', 'polish'])) {
+        if (!in_array($category, ['gia', 'polish', 'rough'])) {
             $category = 'gia';
         }
-        $tab = ($category === 'gia') ? 'gia_colors' : 'polish_colors';
+        $tab = ($category === 'gia') ? 'gia_colors' : (($category === 'rough') ? 'rough_colors' : 'polish_colors');
         $colorTagId = (int)($_POST['color_tag_id'] ?? 0);
         $descName = trim($_POST['description_name'] ?? '');
         $descCode = trim($_POST['description_code'] ?? '');
@@ -1133,7 +1155,10 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
     if ($action === 'edit_color_description') {
         $id = (int)($_POST['id'] ?? 0);
         $category = trim($_POST['category'] ?? 'gia');
-        $tab = ($category === 'gia') ? 'gia_colors' : 'polish_colors';
+        if (!in_array($category, ['gia', 'polish', 'rough'])) {
+            $category = 'gia';
+        }
+        $tab = ($category === 'gia') ? 'gia_colors' : (($category === 'rough') ? 'rough_colors' : 'polish_colors');
         $colorTagId = (int)($_POST['color_tag_id'] ?? 0);
         $descName = trim($_POST['description_name'] ?? '');
         $descCode = trim($_POST['description_code'] ?? '');
@@ -1161,7 +1186,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
     if ($action === 'toggle_color_description_status') {
         $id = (int)($_POST['id'] ?? 0);
         $category = trim($_POST['category'] ?? 'gia');
-        $tab = ($category === 'gia') ? 'gia_colors' : 'polish_colors';
+        $tab = ($category === 'gia') ? 'gia_colors' : (($category === 'rough') ? 'rough_colors' : 'polish_colors');
         $colorTagId = (int)($_POST['color_tag_id'] ?? 0);
         $st = $pdo->prepare("SELECT status, description_name, color_tag_id FROM master_color_descriptions WHERE id = ?");
         $st->execute([$id]);
@@ -1184,7 +1209,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
     if ($action === 'delete_color_description') {
         $id = (int)($_POST['id'] ?? 0);
         $category = trim($_POST['category'] ?? 'gia');
-        $tab = ($category === 'gia') ? 'gia_colors' : 'polish_colors';
+        $tab = ($category === 'gia') ? 'gia_colors' : (($category === 'rough') ? 'rough_colors' : 'polish_colors');
         $colorTagId = (int)($_POST['color_tag_id'] ?? 0);
         $st = $pdo->prepare("SELECT description_name, color_tag_id FROM master_color_descriptions WHERE id = ?");
         $st->execute([$id]);
@@ -1204,34 +1229,36 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
 }
 
 // Fetch Data
-$partNames = $pdo->query("SELECT * FROM assort_part_names ORDER BY sort_order ASC, id ASC")->fetchAll();
-$partTypes = $pdo->query("SELECT * FROM assort_part_types ORDER BY sort_order ASC, id ASC")->fetchAll();
-$processingStages = get_all_processing_stages();
-
-$destinations = get_all_destinations();
-$safes = get_all_safes();
-$dabbas = get_all_dabbas();
-$activeDestinations = get_active_destinations();
-$activeSafes = get_active_safes();
-$allTags = get_all_tags();
-$allProcessTags = get_all_process_tags();
-$parcelClarities = get_all_master_parcel_clarities();
-
 $systemSettings = [];
-$sRows = $pdo->query("SELECT setting_key, setting_value FROM system_settings")->fetchAll();
-foreach ($sRows as $sr) {
-    $systemSettings[$sr['setting_key']] = $sr['setting_value'];
+if (!$isLanguageTab) {
+    $partNames = $pdo->query("SELECT * FROM assort_part_names ORDER BY sort_order ASC, id ASC")->fetchAll();
+    $partTypes = $pdo->query("SELECT * FROM assort_part_types ORDER BY sort_order ASC, id ASC")->fetchAll();
+    $processingStages = get_all_processing_stages();
+
+    $destinations = get_all_destinations();
+    $safes = get_all_safes();
+    $dabbas = get_all_dabbas();
+    $activeDestinations = get_active_destinations();
+    $activeSafes = get_active_safes();
+    $allTags = get_all_tags();
+    $allProcessTags = get_all_process_tags();
+    $parcelClarities = get_all_master_parcel_clarities();
+
+    $sRows = $pdo->query("SELECT setting_key, setting_value FROM system_settings")->fetchAll();
+    foreach ($sRows as $sr) {
+        $systemSettings[$sr['setting_key']] = $sr['setting_value'];
+    }
 }
 
-$pageTitle = 'સિસ્ટમ સેટિંગ્સ & માસ્ટર મેનેજમેન્ટ';
+$pageTitle = $isLanguageTab ? 'Language' : 'સિસ્ટમ સેટિંગ્સ & માસ્ટર મેનેજમેન્ટ';
 require_once __DIR__ . '/../../includes/header.php';
 ?>
 
 <?= render_page_header(
-    'સેટિંગ્સ',
+    $isLanguageTab ? 'Language / ભાષા' : 'સેટિંગ્સ',
     '',
     'sliders',
-    '
+    $isLanguageTab ? '' : '
     <a href="' . BASE_URL . '/modules/parties/index.php" class="btn btn-outline-primary">' . svg_icon('address-book', '', 15) . 'પાર્ટી લિસ્ટ</a>
     <a href="' . BASE_URL . '/modules/reports/index.php" class="btn btn-outline-primary">' . svg_icon('chart-pie', '', 15) . 'રિપોર્ટ્સ</a>
     <a href="' . BASE_URL . '/modules/admin/users.php" class="btn btn-outline-primary">' . svg_icon('users-gear', '', 15) . 'યુઝર્સ</a>
@@ -1240,6 +1267,7 @@ require_once __DIR__ . '/../../includes/header.php';
 ) ?>
 
 <!-- Clean Finora Pill Tabs -->
+<?php if ($user['role'] === 'admin'): ?>
 <div class="nav-segmented-tabs mb-3 flex-wrap">
     <a class="nav-segment-item <?= $activeTab === 'part_names' ? 'active' : '' ?>" href="?tab=part_names">
         <?= svg_icon('puzzle-piece', '', 15) ?>
@@ -1277,8 +1305,12 @@ require_once __DIR__ . '/../../includes/header.php';
         <?= svg_icon('gem', '', 15) ?>
         <span>Polish GIA માસ્ટર</span>
     </a>
-    <a class="nav-segment-item <?= $activeTab === 'gia_colors' ? 'active' : '' ?>" href="?tab=gia_colors">
+    <a class="nav-segment-item <?= $activeTab === 'rough_colors' ? 'active' : '' ?>" href="?tab=rough_colors">
         <?= svg_icon('palette', '', 15) ?>
+        <span>રફ કલર માસ્ટર (Rough Colors)</span>
+    </a>
+    <a class="nav-segment-item <?= $activeTab === 'gia_colors' ? 'active' : '' ?>" href="?tab=gia_colors">
+        <?= svg_icon('gem', '', 15) ?>
         <span>GIA કલર માસ્ટર (Tags & Desc)</span>
     </a>
     <a class="nav-segment-item <?= $activeTab === 'polish_colors' ? 'active' : '' ?>" href="?tab=polish_colors">
@@ -1289,12 +1321,49 @@ require_once __DIR__ . '/../../includes/header.php';
         <?= svg_icon('certificate', '', 15) ?>
         <span>Polish Parcel Clarity (ક્લેરિટી)</span>
     </a>
+    <a class="nav-segment-item <?= $activeTab === 'language' ? 'active' : '' ?>" href="?tab=language">
+        <span>Language / ભાષા</span>
+    </a>
 </div>
+<?php else: ?>
+<div class="nav-segmented-tabs mb-3 flex-wrap">
+    <a class="nav-segment-item active" href="?tab=language"><span>Language / ભાષા</span></a>
+</div>
+<?php endif; ?>
 
 <div class="tab-content" id="settingsTabContent">
     
     <!-- TAB 1: ASSORT PART NAMES -->
-    <?php if ($activeTab === 'part_names'): ?>
+    <?php if ($activeTab === 'language'): ?>
+        <div class="row justify-content-center">
+            <div class="col-12 col-md-8 col-lg-6">
+                <div class="finora-card">
+                    <div class="finora-card-header">
+                        <h6 class="finora-card-title mb-0">Language / ભાષા</h6>
+                    </div>
+                    <div class="p-4">
+                        <form action="<?= BASE_URL ?>/modules/admin/settings.php?tab=language" method="POST">
+                            <?= csrf_field() ?>
+                            <input type="hidden" name="action" value="save_language_preference">
+                            <div class="mb-3">
+                                <label class="form-label" for="preferred_language">Choose language</label>
+                                <select class="form-select" name="preferred_language" id="preferred_language" data-ui-copy-skip>
+                                    <?php foreach (ui_languages() as $code => $label): ?>
+                                        <option value="<?= e($code) ?>" <?= ($user['preferred_language'] ?? 'gu') === $code ? 'selected' : '' ?>><?= e($label) ?></option>
+                                    <?php endforeach; ?>
+                                </select>
+                            </div>
+                            <p class="form-text text-muted">This changes the language for your account only.</p>
+                            <p class="form-text text-muted">UI translation runs locally. Start the local translator to translate the full interface.</p>
+                            <div class="text-end border-top pt-3">
+                                <button type="submit" class="btn btn-primary px-4">Save language</button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            </div>
+        </div>
+    <?php elseif ($activeTab === 'part_names'): ?>
         <div class="row g-3">
             <div class="col-12 col-lg-4">
                 <div class="finora-card">
@@ -1384,7 +1453,7 @@ require_once __DIR__ . '/../../includes/header.php';
                                                             </button>
                                                         </form>
 
-                                                        <form action="<?= BASE_URL ?>/modules/admin/settings.php?tab=part_names" method="POST" class="d-inline" onsubmit="return confirm('શું તમે ખરેખર આ ભાગ ડિલીટ કરવા માંગો છો?');">
+                                                        <form action="<?= BASE_URL ?>/modules/admin/settings.php?tab=part_names" method="POST" class="d-inline" onsubmit="return erpConfirmForm(event, 'આ ભાગ Delete કરો?', {danger:true});">
                                                             <?= csrf_field() ?>
                                                             <input type="hidden" name="action" value="delete_part_name">
                                                             <input type="hidden" name="id" value="<?= $pn['id'] ?>">
@@ -1575,7 +1644,7 @@ require_once __DIR__ . '/../../includes/header.php';
                                                                 <?= svg_icon($stg['status'] === 'active' ? 'pause' : 'play', '', 13) ?>
                                                             </button>
                                                         </form>
-                                                        <form action="<?= BASE_URL ?>/modules/admin/settings.php?tab=processing_stages" method="POST" class="d-inline" onsubmit="return confirm('શું તમે આ સ્ટેજ ડિલીટ કરવા માંગો છો?');">
+                                                        <form action="<?= BASE_URL ?>/modules/admin/settings.php?tab=processing_stages" method="POST" class="d-inline"                                                         onsubmit="return erpConfirmForm(event, 'આ સ્ટેજ Delete કરો?', {danger:true});">
                                                             <?= csrf_field() ?>
                                                             <input type="hidden" name="action" value="delete_processing_stage">
                                                             <input type="hidden" name="id" value="<?= $stg['id'] ?>">
@@ -1755,7 +1824,7 @@ require_once __DIR__ . '/../../includes/header.php';
                                                                 <?= svg_icon($dst['status'] === 'active' ? 'pause' : 'play', '', 13) ?>
                                                             </button>
                                                         </form>
-                                                        <form action="<?= BASE_URL ?>/modules/admin/settings.php?tab=destinations" method="POST" class="d-inline" onsubmit="return confirm('શું તમે આ ડેસ્ટિનેશન ડિલીટ કરવા માંગો છો?');">
+                                                        <form action="<?= BASE_URL ?>/modules/admin/settings.php?tab=destinations" method="POST" class="d-inline"                                                         onsubmit="return erpConfirmForm(event, 'આ Destination Delete કરો?', {danger:true});">
                                                             <?= csrf_field() ?>
                                                             <input type="hidden" name="action" value="delete_destination">
                                                             <input type="hidden" name="id" value="<?= $dst['id'] ?>">
@@ -1930,7 +1999,7 @@ require_once __DIR__ . '/../../includes/header.php';
                                                                 <?= svg_icon($sf['status'] === 'active' ? 'pause' : 'play', '', 13) ?>
                                                             </button>
                                                         </form>
-                                                        <form action="<?= BASE_URL ?>/modules/admin/settings.php?tab=safes" method="POST" class="d-inline" onsubmit="return confirm('શું તમે આ સેફ ડિલીટ કરવા માંગો છો?');">
+                                                        <form action="<?= BASE_URL ?>/modules/admin/settings.php?tab=safes" method="POST" class="d-inline"                                                         onsubmit="return erpConfirmForm(event, 'આ Safe Delete કરો?', {danger:true});">
                                                             <?= csrf_field() ?>
                                                             <input type="hidden" name="action" value="delete_safe">
                                                             <input type="hidden" name="id" value="<?= $sf['id'] ?>">
@@ -2118,7 +2187,7 @@ require_once __DIR__ . '/../../includes/header.php';
                                                                 <?= svg_icon($db['status'] === 'active' ? 'pause' : 'play', '', 13) ?>
                                                             </button>
                                                         </form>
-                                                        <form action="<?= BASE_URL ?>/modules/admin/settings.php?tab=dabbas" method="POST" class="d-inline" onsubmit="return confirm('શું તમે આ ડબ્બો ડિલીટ કરવા માંગો છો?');">
+                                                        <form action="<?= BASE_URL ?>/modules/admin/settings.php?tab=dabbas" method="POST" class="d-inline"                                                         onsubmit="return erpConfirmForm(event, 'આ Dabba Delete કરો?', {danger:true});">
                                                             <?= csrf_field() ?>
                                                             <input type="hidden" name="action" value="delete_dabba">
                                                             <input type="hidden" name="id" value="<?= $db['id'] ?>">
@@ -2368,7 +2437,7 @@ require_once __DIR__ . '/../../includes/header.php';
                                                                 <?= svg_icon($tg['status'] === 'active' ? 'pause' : 'play', '', 13) ?>
                                                             </button>
                                                         </form>
-                                                        <form action="<?= BASE_URL ?>/modules/admin/settings.php?tab=tags" method="POST" class="d-inline" onsubmit="return confirm('શું તમે આ ટેગ ડિલીટ કરવા માંગો છો?');">
+                                                        <form action="<?= BASE_URL ?>/modules/admin/settings.php?tab=tags" method="POST" class="d-inline"                                                         onsubmit="return erpConfirmForm(event, 'આ Tag Delete કરો?', {danger:true});">
                                                             <?= csrf_field() ?>
                                                             <input type="hidden" name="action" value="delete_tag">
                                                             <input type="hidden" name="id" value="<?= $tg['id'] ?>">
@@ -2558,7 +2627,7 @@ require_once __DIR__ . '/../../includes/header.php';
                                                                 <?= svg_icon($ptg['status'] === 'active' ? 'pause' : 'play', '', 13) ?>
                                                             </button>
                                                         </form>
-                                                        <form action="<?= BASE_URL ?>/modules/admin/settings.php?tab=process_tags" method="POST" class="d-inline" onsubmit="return confirm('શું તમે આ પ્રોસેસ ટેગ ડિલીટ કરવા માંગો છો?');">
+                                                        <form action="<?= BASE_URL ?>/modules/admin/settings.php?tab=process_tags" method="POST" class="d-inline"                                                         onsubmit="return erpConfirmForm(event, 'આ Process Tag Delete કરો?', {danger:true});">
                                                             <?= csrf_field() ?>
                                                             <input type="hidden" name="action" value="delete_process_tag">
                                                             <input type="hidden" name="id" value="<?= $ptg['id'] ?>">
@@ -2756,7 +2825,7 @@ require_once __DIR__ . '/../../includes/header.php';
                                                                 <?= svg_icon($it['status'] === 'active' ? 'pause' : 'play', '', 13) ?>
                                                             </button>
                                                         </form>
-                                                        <form action="<?= BASE_URL ?>/modules/admin/settings.php?tab=polish_gia&sub=<?= urlencode($subGiaTab) ?>" method="POST" class="d-inline" onsubmit="return confirm('શું તમે ખરેખર \'<?= addslashes(e($it['name'])) ?>\' ડિલીટ કરવા માંગો છો?');">
+                                                        <form action="<?= BASE_URL ?>/modules/admin/settings.php?tab=polish_gia&sub=<?= urlencode($subGiaTab) ?>" method="POST" class="d-inline"                                                         onsubmit="return erpConfirmForm(event, '<?= addslashes(e($it['name'])) ?> Delete કરો?', {danger:true});">
                                                             <?= csrf_field() ?>
                                                             <input type="hidden" name="action" value="delete_gia_attribute">
                                                             <input type="hidden" name="attribute_type" value="<?= e($subGiaTab) ?>">
@@ -2815,14 +2884,26 @@ require_once __DIR__ . '/../../includes/header.php';
                 </div>
             </div>
         </div>
-    <?php elseif ($activeTab === 'gia_colors' || $activeTab === 'polish_colors'): 
-        $colorCategory = ($activeTab === 'gia_colors') ? 'gia' : 'polish';
-        $isGia = ($colorCategory === 'gia');
-        $catTitle = $isGia ? 'GIA કલર માસ્ટર' : 'પોલિશ પાર્સલ કલર માસ્ટર';
-        $catBadgeIcon = $isGia ? 'gem' : 'sparkles';
-        $catDesc = $isGia 
-            ? 'GIA પ્રમાણિત સિંગલ સ્ટોન માટેના કલર ટેગ્સ (Pink, Yellow, Blue, Green, White વગેરે) અને તે દરેક ટેગ હેઠળના વિવિધ કલર ડિસ્ક્રિપ્શન્સ (દા.ત. Fancy Pink, Fancy Light Pink, Fancy Intense Pink, Y-Z, W-X વગેરે).'
-            : 'પોલિશ પાર્સલ માટેના કલર ટેગ્સ (White, LB, LC, TTL, Fancy Pink વગેરે) અને તેમના હેઠળના ચોક્કસ કલર ડિસ્ક્રિપ્શન્સ.';
+    <?php elseif ($activeTab === 'gia_colors' || $activeTab === 'polish_colors' || $activeTab === 'rough_colors'): 
+        if ($activeTab === 'rough_colors') {
+            $colorCategory = 'rough';
+            $isGia = false;
+            $catTitle = 'રફ કલર માસ્ટર (Rough Color Tags & Desc)';
+            $catBadgeIcon = 'palette';
+            $catDesc = 'રફ હીરા ખરીદી (New Rough Purchase) માટેના કલર ટેગ્સ (White, Off White, Light Brown, Brown, Cape/Yellow, Greenish, Grey, Fancy વગેરે) અને તેમના હેઠળના ચોક્કસ કલર ડિસ્ક્રિપ્શન્સ (Clean White, White Milky, LB, MB, DB, Cognac વગેરે).';
+        } elseif ($activeTab === 'polish_colors') {
+            $colorCategory = 'polish';
+            $isGia = false;
+            $catTitle = 'પોલિશ પાર્સલ કલર માસ્ટર';
+            $catBadgeIcon = 'sparkles';
+            $catDesc = 'પોલિશ પાર્સલ માટેના કલર ટેગ્સ (White, LB, LC, TTL, Fancy Pink વગેરે) અને તેમના હેઠળના ચોક્કસ કલર ડિસ્ક્રિપ્શન્સ.';
+        } else {
+            $colorCategory = 'gia';
+            $isGia = true;
+            $catTitle = 'GIA કલર માસ્ટર';
+            $catBadgeIcon = 'gem';
+            $catDesc = 'GIA પ્રમાણિત સિંગલ સ્ટોન માટેના કલર ટેગ્સ (Pink, Yellow, Blue, Green, White વગેરે) અને તે દરેક ટેગ હેઠળના વિવિધ કલર ડિસ્ક્રિપ્શન્સ (દા.ત. Fancy Pink, Fancy Light Pink, Fancy Intense Pink, Y-Z, W-X વગેરે).';
+        }
         $colorTags = get_master_color_tags($colorCategory, false);
         $selectedTagId = (int)($_GET['tag_id'] ?? 0);
         if ($selectedTagId <= 0 && !empty($colorTags)) {
@@ -2840,7 +2921,7 @@ require_once __DIR__ . '/../../includes/header.php';
         <!-- Header Info Banner -->
         <div class="alert bg-white border border-secondary border-opacity-25 rounded-3 p-3 mb-3 shadow-2xs d-flex align-items-center justify-content-between flex-wrap gap-2">
             <div class="d-flex align-items-center gap-2">
-                <span class="avatar avatar-md rounded-circle <?= $isGia ? 'bg-primary-subtle text-primary' : 'bg-success-subtle text-success' ?>">
+                <span class="avatar avatar-md rounded-circle <?= $activeTab === 'rough_colors' ? 'bg-amber-subtle text-amber' : ($isGia ? 'bg-primary-subtle text-primary' : 'bg-success-subtle text-success') ?>">
                     <?= svg_icon($catBadgeIcon, '', 20) ?>
                 </span>
                 <div>
@@ -2854,10 +2935,13 @@ require_once __DIR__ . '/../../includes/header.php';
                 </div>
             </div>
             <div class="d-flex gap-2">
+                <a href="?tab=rough_colors" class="btn btn-sm <?= $activeTab === 'rough_colors' ? 'btn-warning text-dark fw-bold' : 'btn-outline-secondary' ?>">
+                    <?= svg_icon('palette', '', 14) ?> રફ કલર્સ (Rough)
+                </a>
                 <a href="?tab=gia_colors" class="btn btn-sm <?= $isGia ? 'btn-primary' : 'btn-outline-secondary' ?>">
                     <?= svg_icon('gem', '', 14) ?> GIA કલર્સ
                 </a>
-                <a href="?tab=polish_colors" class="btn btn-sm <?= !$isGia ? 'btn-success' : 'btn-outline-secondary' ?>">
+                <a href="?tab=polish_colors" class="btn btn-sm <?= $activeTab === 'polish_colors' ? 'btn-success' : 'btn-outline-secondary' ?>">
                     <?= svg_icon('sparkles', '', 14) ?> પાર્સલ પોલિશ કલર્સ
                 </a>
             </div>
@@ -2976,7 +3060,7 @@ require_once __DIR__ . '/../../includes/header.php';
                                             </button>
 
                                             <!-- Delete Tag Form -->
-                                            <form action="<?= BASE_URL ?>/modules/admin/settings.php?tab=<?= $activeTab ?>" method="POST" class="d-inline" onsubmit="return confirm('શું તમે ખરેખર કલર ટેગ \'<?= addslashes($tag['tag_name']) ?>\' અને તેના તમામ ડિસ્ક્રિપ્શન ડિલીટ કરવા માંગો છો?');">
+                                            <form action="<?= BASE_URL ?>/modules/admin/settings.php?tab=<?= $activeTab ?>" method="POST" class="d-inline"                                             onsubmit="return erpConfirmForm(event, '<?= addslashes($tag['tag_name']) ?> Tag Delete કરો?', {danger:true});">
                                                 <?= csrf_field() ?>
                                                 <input type="hidden" name="action" value="delete_color_tag">
                                                 <input type="hidden" name="id" value="<?= $tag['id'] ?>">
@@ -3160,7 +3244,7 @@ require_once __DIR__ . '/../../includes/header.php';
                                                         </button>
 
                                                         <!-- Delete Description Form -->
-                                                        <form action="<?= BASE_URL ?>/modules/admin/settings.php?tab=<?= $activeTab ?>&tag_id=<?= $selectedTag['id'] ?>" method="POST" class="d-inline" onsubmit="return confirm('શું તમે ખરેખર ડિસ્ક્રિપ્શન \'<?= addslashes($desc['description_name']) ?>\' ડિલીટ કરવા માંગો છો?');">
+                                                        <form action="<?= BASE_URL ?>/modules/admin/settings.php?tab=<?= $activeTab ?>&tag_id=<?= $selectedTag['id'] ?>" method="POST" class="d-inline"                                                         onsubmit="return erpConfirmForm(event, '<?= addslashes($desc['description_name']) ?> Delete કરો?', {danger:true});">
                                                             <?= csrf_field() ?>
                                                             <input type="hidden" name="action" value="delete_color_description">
                                                             <input type="hidden" name="id" value="<?= $desc['id'] ?>">
@@ -3333,7 +3417,7 @@ require_once __DIR__ . '/../../includes/header.php';
                                                                 <?= svg_icon($pc['status'] === 'active' ? 'pause' : 'play', '', 13) ?>
                                                             </button>
                                                         </form>
-                                                        <form action="<?= BASE_URL ?>/modules/admin/settings.php?tab=parcel_clarities" method="POST" class="d-inline" onsubmit="return confirm('શું તમે આ ક્લેરિટી ડિલીટ કરવા માંગો છો?');">
+                                                        <form action="<?= BASE_URL ?>/modules/admin/settings.php?tab=parcel_clarities" method="POST" class="d-inline"                                                         onsubmit="return erpConfirmForm(event, 'આ Clarity Delete કરો?', {danger:true});">
                                                             <?= csrf_field() ?>
                                                             <input type="hidden" name="action" value="delete_parcel_clarity">
                                                             <input type="hidden" name="id" value="<?= $pc['id'] ?>">

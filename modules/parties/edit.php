@@ -36,10 +36,96 @@ if (!$party) {
 
 $currentRoles = !empty($party['roles']) ? (is_array($party['roles']) ? $party['roles'] : (json_decode($party['roles'], true) ?: [])) : [];
 
+$galaxyPriceDetails = [];
+$qcGalaxyPriceDetails = [];
+$factoryPriceDetails = [];
+try {
+    $galaxyMasterStmt = $pdo->prepare("SELECT id FROM galaxy_price_lists WHERE party_id = ? AND service_type = 'galaxy' LIMIT 1");
+    $galaxyMasterStmt->execute([$partyId]);
+    $galaxyPriceListId = (int)$galaxyMasterStmt->fetchColumn();
+    if ($galaxyPriceListId > 0) {
+        $galaxyDetailStmt = $pdo->prepare("SELECT * FROM galaxy_price_list_details WHERE price_list_id = ? ORDER BY serial_no ASC, size_min ASC");
+        $galaxyDetailStmt->execute([$galaxyPriceListId]);
+        $galaxyPriceDetails = $galaxyDetailStmt->fetchAll(PDO::FETCH_ASSOC);
+    }
+} catch (PDOException $ex) {
+    error_log('Galaxy price details unavailable: ' . $ex->getMessage());
+}
+try {
+    $qcGalaxyMasterStmt = $pdo->prepare("SELECT id FROM galaxy_price_lists WHERE party_id = ? AND service_type = 'qc_galaxy' LIMIT 1");
+    $qcGalaxyMasterStmt->execute([$partyId]);
+    $qcGalaxyPriceListId = (int)$qcGalaxyMasterStmt->fetchColumn();
+    if ($qcGalaxyPriceListId > 0) {
+        $qcGalaxyDetailStmt = $pdo->prepare("SELECT * FROM galaxy_price_list_details WHERE price_list_id = ? ORDER BY serial_no ASC, size_min ASC");
+        $qcGalaxyDetailStmt->execute([$qcGalaxyPriceListId]);
+        $qcGalaxyPriceDetails = $qcGalaxyDetailStmt->fetchAll(PDO::FETCH_ASSOC);
+    }
+} catch (PDOException $ex) {
+    error_log('QC Galaxy price details unavailable: ' . $ex->getMessage());
+}
+try {
+    $factoryMasterStmt = $pdo->prepare("SELECT id FROM galaxy_price_lists WHERE party_id = ? AND service_type = 'factory' LIMIT 1");
+    $factoryMasterStmt->execute([$partyId]);
+    $factoryPriceListId = (int)$factoryMasterStmt->fetchColumn();
+    if ($factoryPriceListId > 0) {
+        $factoryDetailStmt = $pdo->prepare("SELECT * FROM galaxy_price_list_details WHERE price_list_id = ? ORDER BY factory_type ASC, serial_no ASC, size_min ASC");
+        $factoryDetailStmt->execute([$factoryPriceListId]);
+        $factoryPriceDetails = $factoryDetailStmt->fetchAll(PDO::FETCH_ASSOC);
+    }
+} catch (PDOException $ex) {
+    error_log('Factory price details unavailable: ' . $ex->getMessage());
+}
+
+$outsourceStages = [];
+$hasQcGalaxyService = false;
+$hasFactoryService = false;
+$hasBoilService = false;
+$boilServiceRole = '';
+foreach (get_active_processing_stages() as $stage) {
+    $stageCode = strtolower(trim((string)($stage['stage_code'] ?? '')));
+    $stageName = trim((string)($stage['stage_name'] ?? $stageCode));
+    $stageNameLower = strtolower($stageName);
+    if ($stageCode === 'qc_galaxy' || str_contains($stageNameLower, 'qc galaxy')) {
+        $hasQcGalaxyService = true;
+    }
+    if (
+        $stageCode === ''
+        || $stageCode === 'lotting'
+    ) {
+        continue;
+    }
+
+    $defaultCategory = strtolower(trim((string)($stage['default_category'] ?? '')));
+    $role = match (true) {
+        in_array($stageCode, ['galaxy'], true) => 'outsource_galaxy',
+        in_array($stageCode, ['ls', 'laser', 'laser_sawing', 'sawing'], true) => 'outsource_ls',
+        in_array($stageCode, ['factory', 'outsource_factory', 'mfg', 'mfg_polish', 'polishing', 'faceting'], true) => 'outsource_factory',
+        in_array($stageCode, ['sarin'], true) => 'outsource_sarin',
+        in_array($stageCode, ['lab_gia', 'gia', 'lab', 'qc_galaxy', 'final_checking', 'qc'], true) => 'lab_gia',
+        in_array($defaultCategory, ['outsource_galaxy', 'outsource_ls', 'outsource_factory', 'lab_gia'], true) => $defaultCategory,
+        default => 'stage_' . $stageCode,
+    };
+    if ($role === 'outsource_factory') {
+        $hasFactoryService = true;
+    }
+    if ($stageCode === 'boil' || str_contains($stageNameLower, 'boil')) {
+        $hasBoilService = true;
+        $boilServiceRole = $role;
+    }
+
+    $outsourceStages[] = [
+        'code' => $stageCode,
+        'name' => $stageName,
+        'role' => $role,
+        'icon' => trim((string)($stage['stage_icon'] ?? 'industry')),
+        'is_boil' => $stageCode === 'boil' || str_contains($stageNameLower, 'boil'),
+    ];
+}
+
 // Determine active mode: broker, outsource, or party
 if ($party['party_type'] === 'broker' || in_array('rough_purchase_broker', $currentRoles) || in_array('rough_sale_broker', $currentRoles) || in_array('polish_purchase_broker', $currentRoles) || in_array('polish_sale_broker', $currentRoles)) {
     $mode = 'broker';
-} elseif (strpos($party['party_type'], 'outsource_') !== false || in_array($party['party_type'], ['lab_gia', 'factory', 'galaxy', 'ls']) || in_array('outsource_galaxy', $currentRoles) || in_array('outsource_ls', $currentRoles) || in_array('outsource_factory', $currentRoles) || in_array('lab_gia', $currentRoles)) {
+} elseif (strpos($party['party_type'], 'outsource_') !== false || in_array($party['party_type'], ['lab_gia', 'factory', 'galaxy', 'ls']) || in_array('outsource_galaxy', $currentRoles) || in_array('outsource_ls', $currentRoles) || in_array('outsource_factory', $currentRoles) || in_array('lab_gia', $currentRoles) || ($hasBoilService && in_array($boilServiceRole, $currentRoles, true))) {
     $mode = 'outsource';
 } else {
     $mode = 'party';
@@ -53,10 +139,13 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
     $status  = in_array($_POST['status'] ?? '', ['active', 'blocked']) ? $_POST['status'] : 'active';
     $blockReason = trim($_POST['block_reason'] ?? '');
     $roles   = isset($_POST['roles']) && is_array($_POST['roles']) ? array_values(array_filter($_POST['roles'])) : [];
+    $boilPricePerCarat = $hasBoilService && in_array($boilServiceRole, $roles, true)
+        ? max(0.0, round((float)($_POST['boil_price_per_carat'] ?? 0), 2))
+        : 0.0;
     
     // Auto align type based on mode & selected roles
     if ($mode === 'outsource') {
-        if (!empty($roles[0])) {
+        if (!empty($roles[0]) && in_array($roles[0], ['outsource_galaxy', 'outsource_ls', 'outsource_factory', 'lab_gia'], true)) {
             $type = $roles[0];
         } else {
             $type = 'outsource_factory';
@@ -81,11 +170,213 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
         set_flash('error', 'કૃપા કરીને ઓછામાં ઓછો એક રોલ (વેપાર ક્ષેત્ર) સિલેક્ટ કરો.');
     } else {
         try {
+            $pdo->beginTransaction();
             $blockedAt = ($status === 'blocked') ? (!empty($party['blocked_at']) ? $party['blocked_at'] : date('Y-m-d H:i:s')) : null;
             $stmt = $pdo->prepare("UPDATE parties 
-                                   SET party_name = ?, party_type = ?, status = ?, block_reason = ?, blocked_at = ?, roles = ?, contact_person = ?, phone = ?, city = ?, address = ?, pan_gst = ?, notes = ?
+                                   SET party_name = ?, party_type = ?, status = ?, block_reason = ?, blocked_at = ?, roles = ?, contact_person = ?, phone = ?, city = ?, address = ?, pan_gst = ?, notes = ?, boil_price_per_carat = ?
                                    WHERE id = ?");
-            $stmt->execute([$name, $type, $status, ($status === 'blocked' ? $blockReason : null), $blockedAt, $rolesJson, $contact, $phone, $city, $address, $panGst, $notes, $partyId]);
+            $stmt->execute([$name, $type, $status, ($status === 'blocked' ? $blockReason : null), $blockedAt, $rolesJson, $contact, $phone, $city, $address, $panGst, $notes, $boilPricePerCarat, $partyId]);
+
+            if (in_array('outsource_galaxy', $roles, true)) {
+                $sizeMin = $_POST['galaxy_size_min'] ?? [];
+                $sizeMax = $_POST['galaxy_size_max'] ?? [];
+                $priceValues = $_POST['galaxy_price'] ?? [];
+                $types = $_POST['galaxy_calculation_type'] ?? [];
+                $validRanges = [];
+                $galaxyErrors = [];
+
+                foreach (array_keys(is_array($sizeMin) ? $sizeMin : []) as $index) {
+                    $min = round((float)($sizeMin[$index] ?? 0), 3);
+                    $max = round((float)($sizeMax[$index] ?? 0), 3);
+                    $rowPrice = max(0.0, round((float)($priceValues[$index] ?? 0), 2));
+                    $rowType = ($types[$index] ?? 'pcs') === 'weight' ? 'weight' : 'pcs';
+                    if ($min < 0 || $max <= $min) {
+                        $galaxyErrors[] = 'Galaxy Size Range valid નથી.';
+                        continue;
+                    }
+                    foreach ($validRanges as $existing) {
+                        if ($min < (float)$existing['size_max'] && $max > (float)$existing['size_min']) {
+                            $galaxyErrors[] = 'Galaxy Size Range overlap થઈ રહી છે.';
+                        }
+                    }
+                    $validRanges[] = [
+                        'size_min' => $min,
+                        'size_max' => $max,
+                        'price' => $rowPrice,
+                        'calculation_type' => $rowType,
+                    ];
+                }
+                if (!empty($galaxyErrors)) {
+                    throw new RuntimeException(implode('<br>', array_unique($galaxyErrors)));
+                }
+
+                $masterStmt = $pdo->prepare("
+                    INSERT INTO galaxy_price_lists (party_id, service_type, name, status, created_by)
+                    VALUES (?, 'galaxy', ?, 'active', ?)
+                    ON DUPLICATE KEY UPDATE name = VALUES(name), status = 'active', updated_at = CURRENT_TIMESTAMP
+                ");
+                $masterStmt->execute([$partyId, $name . ' - Galaxy Price List', (int)$user['id']]);
+                $priceListId = (int)$pdo->query("SELECT id FROM galaxy_price_lists WHERE party_id = " . (int)$partyId . " AND service_type = 'galaxy' LIMIT 1")->fetchColumn();
+
+                $pdo->prepare('DELETE FROM galaxy_price_list_details WHERE price_list_id = ?')->execute([$priceListId]);
+                $detailStmt = $pdo->prepare("
+                    INSERT INTO galaxy_price_list_details
+                        (price_list_id, serial_no, size_min, size_max, pcs, weight, price, calculation_type)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                ");
+                foreach ($validRanges as $serial => $range) {
+                    $detailStmt->execute([
+                        $priceListId,
+                        $serial + 1,
+                        $range['size_min'],
+                        $range['size_max'],
+                        0,
+                        0,
+                        $range['price'],
+                        $range['calculation_type'],
+                    ]);
+                }
+            } elseif (in_array('outsource_galaxy', $currentRoles, true)) {
+                $pdo->prepare("UPDATE galaxy_price_lists SET status = 'inactive', updated_at = CURRENT_TIMESTAMP WHERE party_id = ? AND service_type = 'galaxy'")->execute([$partyId]);
+            }
+
+            if ($hasQcGalaxyService && in_array('lab_gia', $roles, true)) {
+                $sizeMin = $_POST['qc_galaxy_size_min'] ?? [];
+                $sizeMax = $_POST['qc_galaxy_size_max'] ?? [];
+                $priceValues = $_POST['qc_galaxy_price'] ?? [];
+                $types = $_POST['qc_galaxy_calculation_type'] ?? [];
+                $validRanges = [];
+                $qcGalaxyErrors = [];
+
+                foreach (array_keys(is_array($sizeMin) ? $sizeMin : []) as $index) {
+                    $min = round((float)($sizeMin[$index] ?? 0), 3);
+                    $max = round((float)($sizeMax[$index] ?? 0), 3);
+                    $rowPrice = max(0.0, round((float)($priceValues[$index] ?? 0), 2));
+                    $rowType = ($types[$index] ?? 'pcs') === 'weight' ? 'weight' : 'pcs';
+
+                    if ($min < 0 || $max <= $min) {
+                        $qcGalaxyErrors[] = 'QC Galaxy Size Range valid નથી.';
+                        continue;
+                    }
+                    foreach ($validRanges as $existing) {
+                        if ($min < (float)$existing['size_max'] && $max > (float)$existing['size_min']) {
+                            $qcGalaxyErrors[] = 'QC Galaxy Size Range overlap થઈ રહી છે.';
+                        }
+                    }
+                    $validRanges[] = [
+                        'size_min' => $min,
+                        'size_max' => $max,
+                        'price' => $rowPrice,
+                        'calculation_type' => $rowType,
+                    ];
+                }
+
+                if (!empty($qcGalaxyErrors)) {
+                    throw new RuntimeException(implode('<br>', array_unique($qcGalaxyErrors)));
+                }
+
+                $masterStmt = $pdo->prepare("
+                    INSERT INTO galaxy_price_lists (party_id, service_type, name, status, created_by)
+                    VALUES (?, 'qc_galaxy', ?, 'active', ?)
+                    ON DUPLICATE KEY UPDATE name = VALUES(name), status = 'active', updated_at = CURRENT_TIMESTAMP
+                ");
+                $masterStmt->execute([$partyId, $name . ' - QC Galaxy Price List', (int)$user['id']]);
+                $priceListStmt = $pdo->prepare("SELECT id FROM galaxy_price_lists WHERE party_id = ? AND service_type = 'qc_galaxy' LIMIT 1");
+                $priceListStmt->execute([$partyId]);
+                $priceListId = (int)$priceListStmt->fetchColumn();
+
+                $pdo->prepare('DELETE FROM galaxy_price_list_details WHERE price_list_id = ?')->execute([$priceListId]);
+                $detailStmt = $pdo->prepare("
+                    INSERT INTO galaxy_price_list_details
+                        (price_list_id, serial_no, size_min, size_max, pcs, weight, price, calculation_type)
+                    VALUES (?, ?, ?, ?, 0, 0, ?, ?)
+                ");
+                foreach ($validRanges as $serial => $range) {
+                    $detailStmt->execute([
+                        $priceListId,
+                        $serial + 1,
+                        $range['size_min'],
+                        $range['size_max'],
+                        $range['price'],
+                        $range['calculation_type'],
+                    ]);
+                }
+            } elseif ($hasQcGalaxyService && in_array('lab_gia', $currentRoles, true)) {
+                $pdo->prepare("UPDATE galaxy_price_lists SET status = 'inactive', updated_at = CURRENT_TIMESTAMP WHERE party_id = ? AND service_type = 'qc_galaxy'")->execute([$partyId]);
+            }
+
+            if ($hasFactoryService && in_array('outsource_factory', $roles, true)) {
+                $sizeMin = $_POST['factory_size_min'] ?? [];
+                $sizeMax = $_POST['factory_size_max'] ?? [];
+                $prices = $_POST['factory_price'] ?? [];
+                $types = $_POST['factory_type'] ?? [];
+                $validRanges = [];
+                $factoryErrors = [];
+
+                foreach (array_keys(is_array($sizeMin) ? $sizeMin : []) as $index) {
+                    $min = round((float)($sizeMin[$index] ?? 0), 3);
+                    $max = round((float)($sizeMax[$index] ?? 0), 3);
+                    $type = strtolower(trim((string)($types[$index] ?? 'normal')));
+                    $price = max(0.0, round((float)($prices[$index] ?? 0), 2));
+
+                    if (!in_array($type, ['scap', 'coating', 'normal'], true)) {
+                        $factoryErrors[] = 'Factory Type valid નથી.';
+                        continue;
+                    }
+                    if ($min < 0 || $max <= $min) {
+                        $factoryErrors[] = 'Factory Size Range valid નથી.';
+                        continue;
+                    }
+                    foreach ($validRanges as $existing) {
+                        if ($type === $existing['factory_type'] && $min < (float)$existing['size_max'] && $max > (float)$existing['size_min']) {
+                            $factoryErrors[] = 'એક જ Factory Typeની Size Range overlap થઈ રહી છે.';
+                        }
+                    }
+                    $validRanges[] = [
+                        'factory_type' => $type,
+                        'size_min' => $min,
+                        'size_max' => $max,
+                        'price' => $price,
+                        'calculation_type' => $type === 'scap' ? 'pcs' : 'weight',
+                    ];
+                }
+
+                if (!empty($factoryErrors)) {
+                    throw new RuntimeException(implode('<br>', array_unique($factoryErrors)));
+                }
+
+                $masterStmt = $pdo->prepare("
+                    INSERT INTO galaxy_price_lists (party_id, service_type, name, status, created_by)
+                    VALUES (?, 'factory', ?, 'active', ?)
+                    ON DUPLICATE KEY UPDATE name = VALUES(name), status = 'active', updated_at = CURRENT_TIMESTAMP
+                ");
+                $masterStmt->execute([$partyId, $name . ' - Factory Price List', (int)$user['id']]);
+                $priceListStmt = $pdo->prepare("SELECT id FROM galaxy_price_lists WHERE party_id = ? AND service_type = 'factory' LIMIT 1");
+                $priceListStmt->execute([$partyId]);
+                $priceListId = (int)$priceListStmt->fetchColumn();
+
+                $pdo->prepare('DELETE FROM galaxy_price_list_details WHERE price_list_id = ?')->execute([$priceListId]);
+                $detailStmt = $pdo->prepare("
+                    INSERT INTO galaxy_price_list_details
+                        (price_list_id, serial_no, size_min, size_max, factory_type, pcs, weight, price, calculation_type)
+                    VALUES (?, ?, ?, ?, ?, 0, 0, ?, ?)
+                ");
+                foreach ($validRanges as $serial => $range) {
+                    $detailStmt->execute([
+                        $priceListId,
+                        $serial + 1,
+                        $range['size_min'],
+                        $range['size_max'],
+                        $range['factory_type'],
+                        $range['price'],
+                        $range['calculation_type'],
+                    ]);
+                }
+            } elseif ($hasFactoryService && in_array('outsource_factory', $currentRoles, true)) {
+                $pdo->prepare("UPDATE galaxy_price_lists SET status = 'inactive', updated_at = CURRENT_TIMESTAMP WHERE party_id = ? AND service_type = 'factory'")->execute([$partyId]);
+            }
+
+            $pdo->commit();
 
             $logLabel = match($mode) {
                 'broker' => 'Broker Updated',
@@ -98,6 +389,9 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
             header('Location: ' . BASE_URL . '/modules/parties/view.php?id=' . $partyId);
             exit;
         } catch (\Throwable $ex) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
             set_flash('error', 'અપડેટ કરવામાં ક્ષતિ: ' . $ex->getMessage());
         }
     }
@@ -145,11 +439,11 @@ require_once __DIR__ . '/../../includes/header.php';
                         <div class="col-md-8">
                             <label class="form-label small fw-bold text-muted">
                                 <?php if ($mode === 'broker'): ?>
-                                    દલાલનું નામ (Broker / Firm Name) *
+                                    દલાલનું નામ (Broker) *
                                 <?php elseif ($mode === 'outsource'): ?>
-                                    આઉટસોર્સ યુનિટ / કારખાનાનું નામ (Unit Name) *
+                                    આઉટસોર્સ યુનિટ / કારખાનાનું નામ (Unit) *
                                 <?php else: ?>
-                                    પાર્ટીનું નામ (Customer / Party Name) *
+                                    પાર્ટીનું નામ (Party) *
                                 <?php endif; ?>
                             </label>
                             <input type="text" name="party_name" class="form-control form-control-lg fw-bold" value="<?= e($party['party_name']) ?>" required>
@@ -270,32 +564,169 @@ require_once __DIR__ . '/../../includes/header.php';
                             
                             <div class="p-2.5 bg-light rounded-3 border" id="roleBoxContainer">
                                 <div class="row g-2">
-                                    <div class="col-6 col-md-3">
-                                        <label class="erp-role-compact <?= in_array('outsource_galaxy', $currentRoles) ? 'active' : '' ?>">
-                                            <input type="checkbox" name="roles[]" value="outsource_galaxy" class="form-check-input role-check" <?= in_array('outsource_galaxy', $currentRoles) ? 'checked' : '' ?>>
-                                            <span>Galaxy Scanner Hub</span>
-                                        </label>
-                                    </div>
-                                    <div class="col-6 col-md-3">
-                                        <label class="erp-role-compact <?= in_array('outsource_ls', $currentRoles) ? 'active' : '' ?>">
-                                            <input type="checkbox" name="roles[]" value="outsource_ls" class="form-check-input role-check" <?= in_array('outsource_ls', $currentRoles) ? 'checked' : '' ?>>
-                                            <span>Laser Sawing (LS)</span>
-                                        </label>
-                                    </div>
-                                    <div class="col-6 col-md-3">
-                                        <label class="erp-role-compact <?= in_array('outsource_factory', $currentRoles) ? 'active' : '' ?>">
-                                            <input type="checkbox" name="roles[]" value="outsource_factory" class="form-check-input role-check" <?= in_array('outsource_factory', $currentRoles) ? 'checked' : '' ?>>
-                                            <span>પોલિશ કારખાનું</span>
-                                        </label>
-                                    </div>
-                                    <div class="col-6 col-md-3">
-                                        <label class="erp-role-compact <?= in_array('lab_gia', $currentRoles) ? 'active' : '' ?>">
-                                            <input type="checkbox" name="roles[]" value="lab_gia" class="form-check-input role-check" <?= in_array('lab_gia', $currentRoles) ? 'checked' : '' ?>>
-                                            <span>GIA / IGI લેબ</span>
-                                        </label>
-                                    </div>
+                                    <?php foreach ($outsourceStages as $service): ?>
+                                        <div class="col-6 col-md-3">
+                                            <label class="erp-role-compact <?= in_array($service['role'], $currentRoles) ? 'active' : '' ?>">
+                                                <input type="checkbox"
+                                                       name="roles[]"
+                                                       value="<?= e($service['role']) ?>"
+                                                       class="form-check-input role-check"
+                                                       data-boil-service="<?= !empty($service['is_boil']) ? '1' : '0' ?>"
+                                                       <?= in_array($service['role'], $currentRoles) ? 'checked' : '' ?>>
+                                                <span><?= svg_icon($service['icon'] ?: 'industry', 'me-1', 13) ?><?= e($service['name']) ?></span>
+                                            </label>
+                                        </div>
+                                    <?php endforeach; ?>
+                                    <?php if (empty($outsourceStages)): ?>
+                                        <div class="col-12 text-muted small">Settingsમાં active Outsource stages ઉમેરો.</div>
+                                    <?php endif; ?>
                                 </div>
                             </div>
+                            <?php if ($hasBoilService): ?>
+                            <div id="editBoilPriceBox" class="p-3 bg-light rounded-3 border mt-3" style="<?= in_array($boilServiceRole, $currentRoles, true) ? '' : 'display:none;' ?>">
+                                <label class="form-label small fw-bold text-dark mb-1">Boiling Price ₹/Ct</label>
+                                <input type="number" step="0.01" min="0" name="boil_price_per_carat" class="form-control fw-bold font-mono" value="<?= number_format((float)($party['boil_price_per_carat'] ?? 0), 2, '.', '') ?>" placeholder="0.00">
+                            </div>
+                            <?php endif; ?>
+                            <div id="editGalaxyPriceBox" class="p-3 bg-light rounded-3 border mt-3" style="<?= in_array('outsource_galaxy', $currentRoles) ? '' : 'display:none;' ?>">
+                                <div class="d-flex justify-content-between align-items-center gap-2 mb-2">
+                                    <div>
+                                        <h6 class="fw-bold mb-0 text-dark">Galaxy Price List</h6>
+                                        <small class="text-muted">Min/Max બંને સામેલ; બે rangeની સરખી boundary હોય તો તે આગળની rangeમાં ગણાશે.</small>
+                                    </div>
+                                    <button type="button" class="btn btn-sm btn-outline-primary" onclick="addEditGalaxyPriceRow()">Row Add</button>
+                                </div>
+                                <div class="table-responsive">
+                                    <table class="table table-sm align-middle mb-0">
+                                        <thead class="table-light">
+                                            <tr>
+                                                <th style="width:60px">Sr.</th>
+                                                <th>Size Range (CT)</th>
+                                                <th>Price</th>
+                                                <th>Calculation</th>
+                                                <th style="width:45px"></th>
+                                            </tr>
+                                        </thead>
+                                        <tbody id="editGalaxyPriceRows">
+                                            <?php foreach ($galaxyPriceDetails as $detail): ?>
+                                                <tr class="edit-galaxy-row">
+                                                    <td class="edit-galaxy-sr font-mono text-muted"><?= (int)$detail['serial_no'] ?></td>
+                                                    <td>
+                                                        <div class="d-flex align-items-center gap-1">
+                                                            <input type="number" step="0.001" min="0" name="galaxy_size_min[]" class="form-control form-control-sm font-mono" value="<?= number_format((float)$detail['size_min'], 3, '.', '') ?>" required>
+                                                            <span>–</span>
+                                                            <input type="number" step="0.001" min="0" name="galaxy_size_max[]" class="form-control form-control-sm font-mono" value="<?= number_format((float)$detail['size_max'], 3, '.', '') ?>" required>
+                                                        </div>
+                                                    </td>
+                                                    <td><input type="number" step="0.01" min="0" name="galaxy_price[]" class="form-control form-control-sm font-mono" value="<?= number_format((float)$detail['price'], 2, '.', '') ?>" required></td>
+                                                    <td>
+                                                        <select name="galaxy_calculation_type[]" class="form-select form-select-sm">
+                                                            <option value="pcs" <?= $detail['calculation_type'] === 'pcs' ? 'selected' : '' ?>>Per Pcs</option>
+                                                            <option value="weight" <?= $detail['calculation_type'] === 'weight' ? 'selected' : '' ?>>Per Weight</option>
+                                                        </select>
+                                                    </td>
+                                                    <td><button type="button" class="btn btn-sm btn-outline-danger" onclick="this.closest('tr').remove(); updateEditGalaxySerials();"><?= svg_icon('trash', '', 14) ?></button></td>
+                                                </tr>
+                                            <?php endforeach; ?>
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+                            <?php if ($hasQcGalaxyService): ?>
+                            <div id="editQcGalaxyPriceBox" class="p-3 bg-light rounded-3 border mt-3" style="<?= in_array('lab_gia', $currentRoles, true) ? '' : 'display:none;' ?>">
+                                <div class="d-flex justify-content-between align-items-center gap-2 mb-2">
+                                    <div>
+                                        <h6 class="fw-bold mb-0 text-dark">QC Galaxy Price List</h6>
+                                        <small class="text-muted">Min/Max બંને સામેલ; બે rangeની સરખી boundary હોય તો તે આગળની rangeમાં ગણાશે.</small>
+                                    </div>
+                                    <button type="button" class="btn btn-sm btn-outline-primary" onclick="addEditQcGalaxyPriceRow()">Row Add</button>
+                                </div>
+                                <div class="table-responsive">
+                                    <table class="table table-sm align-middle mb-0">
+                                        <thead class="table-light">
+                                            <tr>
+                                                <th style="width:60px">Sr.</th>
+                                                <th>Size Range (CT)</th>
+                                                <th>Price</th>
+                                                <th>Calculation</th>
+                                                <th style="width:45px"></th>
+                                            </tr>
+                                        </thead>
+                                        <tbody id="editQcGalaxyPriceRows">
+                                            <?php foreach ($qcGalaxyPriceDetails as $detail): ?>
+                                                <tr class="edit-qc-galaxy-row">
+                                                    <td class="edit-qc-galaxy-sr font-mono text-muted"><?= (int)$detail['serial_no'] ?></td>
+                                                    <td>
+                                                        <div class="d-flex align-items-center gap-1">
+                                                            <input type="number" step="0.001" min="0" name="qc_galaxy_size_min[]" class="form-control form-control-sm font-mono" value="<?= number_format((float)$detail['size_min'], 3, '.', '') ?>" required>
+                                                            <span>–</span>
+                                                            <input type="number" step="0.001" min="0" name="qc_galaxy_size_max[]" class="form-control form-control-sm font-mono" value="<?= number_format((float)$detail['size_max'], 3, '.', '') ?>" required>
+                                                        </div>
+                                                    </td>
+                                                    <td><input type="number" step="0.01" min="0" name="qc_galaxy_price[]" class="form-control form-control-sm font-mono" value="<?= number_format((float)$detail['price'], 2, '.', '') ?>" required></td>
+                                                    <td>
+                                                        <select name="qc_galaxy_calculation_type[]" class="form-select form-select-sm">
+                                                            <option value="pcs" <?= $detail['calculation_type'] === 'pcs' ? 'selected' : '' ?>>Per Pcs</option>
+                                                            <option value="weight" <?= $detail['calculation_type'] === 'weight' ? 'selected' : '' ?>>Per Weight</option>
+                                                        </select>
+                                                    </td>
+                                                    <td><button type="button" class="btn btn-sm btn-outline-danger" onclick="this.closest('tr').remove(); updateEditQcGalaxyPriceSerials();"><?= svg_icon('trash', '', 14) ?></button></td>
+                                                </tr>
+                                            <?php endforeach; ?>
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+                            <?php endif; ?>
+                            <?php if ($hasFactoryService): ?>
+                            <div id="editFactoryPriceBox" class="p-3 bg-light rounded-3 border mt-3" style="<?= in_array('outsource_factory', $currentRoles, true) ? '' : 'display:none;' ?>">
+                                <div class="d-flex justify-content-between align-items-center gap-2 mb-2">
+                                    <div>
+                                        <h6 class="fw-bold mb-0 text-dark">Factory Price List</h6>
+                                        <small class="text-muted">SCAP: Per Pcs; Coating / Normal: Per Weight.</small>
+                                    </div>
+                                    <button type="button" class="btn btn-sm btn-outline-primary" onclick="addEditFactoryPriceRow()">Row Add</button>
+                                </div>
+                                <div class="table-responsive">
+                                    <table class="table table-sm align-middle mb-0">
+                                        <thead class="table-light">
+                                            <tr>
+                                                <th style="width:60px">Sr.</th>
+                                                <th>Type</th>
+                                                <th>Size Range (CT)</th>
+                                                <th>Price</th>
+                                                <th>Calculation</th>
+                                                <th style="width:45px"></th>
+                                            </tr>
+                                        </thead>
+                                        <tbody id="editFactoryPriceRows">
+                                            <?php foreach ($factoryPriceDetails as $detail): ?>
+                                                <tr class="edit-factory-row">
+                                                    <td class="edit-factory-sr font-mono text-muted"><?= (int)$detail['serial_no'] ?></td>
+                                                    <td>
+                                                        <select name="factory_type[]" class="form-select form-select-sm" onchange="updateEditFactoryCalculation(this)">
+                                                            <option value="scap" <?= $detail['factory_type'] === 'scap' ? 'selected' : '' ?>>SCAP</option>
+                                                            <option value="coating" <?= $detail['factory_type'] === 'coating' ? 'selected' : '' ?>>Coating</option>
+                                                            <option value="normal" <?= $detail['factory_type'] === 'normal' ? 'selected' : '' ?>>Normal</option>
+                                                        </select>
+                                                    </td>
+                                                    <td>
+                                                        <div class="d-flex align-items-center gap-1">
+                                                            <input type="number" step="0.001" min="0" name="factory_size_min[]" class="form-control form-control-sm font-mono" value="<?= number_format((float)$detail['size_min'], 3, '.', '') ?>" required>
+                                                            <span>–</span>
+                                                            <input type="number" step="0.001" min="0" name="factory_size_max[]" class="form-control form-control-sm font-mono" value="<?= number_format((float)$detail['size_max'], 3, '.', '') ?>" required>
+                                                        </div>
+                                                    </td>
+                                                    <td><input type="number" step="0.01" min="0" name="factory_price[]" class="form-control form-control-sm font-mono" value="<?= number_format((float)$detail['price'], 2, '.', '') ?>" required></td>
+                                                    <td class="edit-factory-calculation"><?= $detail['factory_type'] === 'scap' ? 'Per Pcs' : 'Per Weight' ?></td>
+                                                    <td><button type="button" class="btn btn-sm btn-outline-danger" onclick="this.closest('tr').remove(); updateEditFactoryPriceSerials();"><?= svg_icon('trash', '', 14) ?></button></td>
+                                                </tr>
+                                            <?php endforeach; ?>
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+                            <?php endif; ?>
                         </div>
                         <?php endif; ?>
 
@@ -343,7 +774,7 @@ require_once __DIR__ . '/../../includes/header.php';
                             <input type="text" name="address" class="form-control" value="<?= e($party['address'] ?? '') ?>" placeholder="ઓફિસ / કેબિન / માર્કેટ સરનામું">
                         </div>
                         <div class="col-md-5">
-                            <label class="form-label small fw-bold text-muted">PAN અથવા GST Number</label>
+                            <label class="form-label small fw-bold text-muted">PAN અથવા GST No.</label>
                             <input type="text" name="pan_gst" class="form-control font-mono" value="<?= e($party['pan_gst'] ?? '') ?>" placeholder="GSTIN / PAN">
                         </div>
                     </div>
@@ -367,7 +798,7 @@ require_once __DIR__ . '/../../includes/header.php';
                     <div class="d-flex justify-content-end gap-2 pt-2 border-top">
                         <a href="<?= BASE_URL ?>/modules/parties/view.php?id=<?= $partyId ?>" class="btn btn-secondary px-4">રદ કરો</a>
                         <button type="submit" class="btn btn-primary px-4 fw-bold shadow-sm">
-                            <?= svg_icon('floppy-disk', 'me-2') ?>ફેરફારો સેવ કરો (Save Changes)
+                            <?= svg_icon('floppy-disk', 'me-2') ?>ફેરફારો સેવ કરો (Save)
                         </button>
                     </div>
                 </div>
@@ -392,6 +823,159 @@ function toggleSelectAll() {
     if (container && document.querySelectorAll('.role-check:checked').length > 0) {
         container.style.border = '';
     }
+    syncEditGalaxyPriceBox();
+    syncEditQcGalaxyPriceBox();
+    syncEditFactoryPriceBox();
+    syncEditBoilPriceBox();
+}
+
+function updateEditGalaxySerials() {
+    document.querySelectorAll('#editGalaxyPriceRows .edit-galaxy-row').forEach(function(row, index) {
+        const serial = row.querySelector('.edit-galaxy-sr');
+        if (serial) serial.textContent = String(index + 1);
+    });
+}
+
+function addEditGalaxyPriceRow() {
+    const tbody = document.getElementById('editGalaxyPriceRows');
+    if (!tbody) return;
+    const row = document.createElement('tr');
+    row.className = 'edit-galaxy-row';
+    row.innerHTML = `
+        <td class="edit-galaxy-sr font-mono text-muted"></td>
+        <td>
+            <div class="d-flex align-items-center gap-1">
+                <input type="number" step="0.001" min="0" name="galaxy_size_min[]" class="form-control form-control-sm font-mono" value="0.000" required>
+                <span>–</span>
+                <input type="number" step="0.001" min="0" name="galaxy_size_max[]" class="form-control form-control-sm font-mono" value="1.000" required>
+            </div>
+        </td>
+        <td><input type="number" step="0.01" min="0" name="galaxy_price[]" class="form-control form-control-sm font-mono" value="0.00" required></td>
+        <td>
+            <select name="galaxy_calculation_type[]" class="form-select form-select-sm">
+                <option value="pcs">Per Pcs</option>
+                <option value="weight">Per Weight</option>
+            </select>
+        </td>
+        <td><button type="button" class="btn btn-sm btn-outline-danger" onclick="this.closest('tr').remove(); updateEditGalaxySerials();"><?= svg_icon('trash', '', 14) ?></button></td>`;
+    tbody.appendChild(row);
+    updateEditGalaxySerials();
+}
+
+function syncEditGalaxyPriceBox() {
+    const galaxyChecked = document.querySelector('.role-check[value="outsource_galaxy"]:checked');
+    const box = document.getElementById('editGalaxyPriceBox');
+    if (!box) return;
+    box.style.display = galaxyChecked ? 'block' : 'none';
+    box.querySelectorAll('input, select').forEach(field => { field.disabled = !galaxyChecked; });
+    if (galaxyChecked && document.querySelectorAll('#editGalaxyPriceRows .edit-galaxy-row').length === 0) {
+        addEditGalaxyPriceRow();
+    }
+}
+
+function updateEditQcGalaxyPriceSerials() {
+    document.querySelectorAll('#editQcGalaxyPriceRows .edit-qc-galaxy-row').forEach(function(row, index) {
+        const serial = row.querySelector('.edit-qc-galaxy-sr');
+        if (serial) serial.textContent = String(index + 1);
+    });
+}
+
+function addEditQcGalaxyPriceRow() {
+    const tbody = document.getElementById('editQcGalaxyPriceRows');
+    if (!tbody) return;
+    const row = document.createElement('tr');
+    row.className = 'edit-qc-galaxy-row';
+    row.innerHTML = `
+        <td class="edit-qc-galaxy-sr font-mono text-muted"></td>
+        <td>
+            <div class="d-flex align-items-center gap-1">
+                <input type="number" step="0.001" min="0" name="qc_galaxy_size_min[]" class="form-control form-control-sm font-mono" value="0.000" required>
+                <span>–</span>
+                <input type="number" step="0.001" min="0" name="qc_galaxy_size_max[]" class="form-control form-control-sm font-mono" value="1.000" required>
+            </div>
+        </td>
+        <td><input type="number" step="0.01" min="0" name="qc_galaxy_price[]" class="form-control form-control-sm font-mono" value="0.00" required></td>
+        <td>
+            <select name="qc_galaxy_calculation_type[]" class="form-select form-select-sm">
+                <option value="pcs">Per Pcs</option>
+                <option value="weight">Per Weight</option>
+            </select>
+        </td>
+        <td><button type="button" class="btn btn-sm btn-outline-danger" onclick="this.closest('tr').remove(); updateEditQcGalaxyPriceSerials();"><?= svg_icon('trash', '', 14) ?></button></td>`;
+    tbody.appendChild(row);
+    updateEditQcGalaxyPriceSerials();
+}
+
+function syncEditQcGalaxyPriceBox() {
+    const qcGalaxyChecked = document.querySelector('.role-check[value="lab_gia"]:checked');
+    const box = document.getElementById('editQcGalaxyPriceBox');
+    if (!box) return;
+    box.style.display = qcGalaxyChecked ? 'block' : 'none';
+    box.querySelectorAll('input, select').forEach(field => { field.disabled = !qcGalaxyChecked; });
+    if (qcGalaxyChecked && document.querySelectorAll('#editQcGalaxyPriceRows .edit-qc-galaxy-row').length === 0) {
+        addEditQcGalaxyPriceRow();
+    }
+}
+
+function updateEditFactoryPriceSerials() {
+    document.querySelectorAll('#editFactoryPriceRows .edit-factory-row').forEach(function(row, index) {
+        const serial = row.querySelector('.edit-factory-sr');
+        if (serial) serial.textContent = String(index + 1);
+    });
+}
+
+function addEditFactoryPriceRow() {
+    const tbody = document.getElementById('editFactoryPriceRows');
+    if (!tbody) return;
+    const row = document.createElement('tr');
+    row.className = 'edit-factory-row';
+    row.innerHTML = `
+        <td class="edit-factory-sr font-mono text-muted"></td>
+        <td>
+            <select name="factory_type[]" class="form-select form-select-sm" onchange="updateEditFactoryCalculation(this)">
+                <option value="scap">SCAP</option>
+                <option value="coating">Coating</option>
+                <option value="normal" selected>Normal</option>
+            </select>
+        </td>
+        <td>
+            <div class="d-flex align-items-center gap-1">
+                <input type="number" step="0.001" min="0" name="factory_size_min[]" class="form-control form-control-sm font-mono" value="0.000" required>
+                <span>–</span>
+                <input type="number" step="0.001" min="0" name="factory_size_max[]" class="form-control form-control-sm font-mono" value="1.000" required>
+            </div>
+        </td>
+        <td><input type="number" step="0.01" min="0" name="factory_price[]" class="form-control form-control-sm font-mono" value="0.00" required></td>
+        <td class="edit-factory-calculation">Per Weight</td>
+        <td><button type="button" class="btn btn-sm btn-outline-danger" onclick="this.closest('tr').remove(); updateEditFactoryPriceSerials();"><?= svg_icon('trash', '', 14) ?></button></td>`;
+    tbody.appendChild(row);
+    updateEditFactoryCalculation(row.querySelector('select[name="factory_type[]"]'));
+    updateEditFactoryPriceSerials();
+}
+
+function updateEditFactoryCalculation(select) {
+    const row = select.closest('tr');
+    const label = row ? row.querySelector('.edit-factory-calculation') : null;
+    if (label) label.textContent = select.value === 'scap' ? 'Per Pcs' : 'Per Weight';
+}
+
+function syncEditFactoryPriceBox() {
+    const factoryChecked = document.querySelector('.role-check[value="outsource_factory"]:checked');
+    const box = document.getElementById('editFactoryPriceBox');
+    if (!box) return;
+    box.style.display = factoryChecked ? 'block' : 'none';
+    box.querySelectorAll('input, select').forEach(field => { field.disabled = !factoryChecked; });
+    if (factoryChecked && document.querySelectorAll('#editFactoryPriceRows .edit-factory-row').length === 0) {
+        addEditFactoryPriceRow();
+    }
+}
+
+function syncEditBoilPriceBox() {
+    const boilChecked = document.querySelector('.role-check[data-boil-service="1"]:checked');
+    const box = document.getElementById('editBoilPriceBox');
+    if (!box) return;
+    box.style.display = boilChecked ? 'block' : 'none';
+    box.querySelectorAll('input').forEach(field => { field.disabled = !boilChecked; });
 }
 
 document.querySelectorAll('.role-check').forEach(c => {
@@ -405,8 +989,20 @@ document.querySelectorAll('.role-check').forEach(c => {
         if (container && document.querySelectorAll('.role-check:checked').length > 0) {
             container.style.border = '';
         }
+        syncEditGalaxyPriceBox();
+        syncEditQcGalaxyPriceBox();
+        syncEditFactoryPriceBox();
+        syncEditBoilPriceBox();
     });
 });
+
+updateEditGalaxySerials();
+syncEditGalaxyPriceBox();
+updateEditQcGalaxyPriceSerials();
+syncEditQcGalaxyPriceBox();
+updateEditFactoryPriceSerials();
+syncEditFactoryPriceBox();
+syncEditBoilPriceBox();
 
 const partyEditForm = document.querySelector('form');
 if (partyEditForm) {

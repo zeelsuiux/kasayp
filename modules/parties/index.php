@@ -172,6 +172,99 @@ $allParties = $stmt->fetchAll();
 $recordCount = count($allParties);
 $pagData = get_pagination_data($recordCount, 25);
 $parties = array_slice($allParties, $pagData['offset'], $pagData['per_page']);
+
+$assignedWorkByParty = [];
+$assignmentStages = $section === 'outsource' ? get_active_processing_stages() : [];
+if ($section === 'outsource' && !empty($parties)) {
+    $partyIds = array_values(array_map(static fn(array $party): int => (int)$party['id'], $parties));
+    $partyPlaceholders = implode(',', array_fill(0, count($partyIds), '?'));
+
+    $serviceByStage = [];
+    $stageNameByCode = [];
+    foreach (get_active_processing_stages() as $stage) {
+        $stageCode = strtolower(trim((string)($stage['stage_code'] ?? '')));
+        if ($stageCode === '') {
+            continue;
+        }
+        $stageNameByCode[$stageCode] = (string)($stage['stage_name'] ?? ucfirst($stageCode));
+        $serviceByStage[$stageCode] = get_outsource_service_type_for_stage($stage);
+    }
+    $serviceByStage += [
+        'galaxy' => 'galaxy',
+        'ls' => 'ls',
+        'laser' => 'ls',
+        'laser_sawing' => 'ls',
+        'sawing' => 'ls',
+        'factory' => 'factory',
+        'blocking' => 'factory',
+        'faceting' => 'factory',
+        'polishing' => 'factory',
+        'boil' => 'boil',
+        'final_checking' => 'qc_galaxy',
+        'qc' => 'qc_galaxy',
+    ];
+
+    $priceRows = $pdo->prepare("
+        SELECT pl.party_id, pl.service_type, d.factory_type, d.size_min, d.size_max, d.price, d.calculation_type
+        FROM galaxy_price_lists pl
+        JOIN galaxy_price_list_details d ON d.price_list_id = pl.id
+        WHERE pl.status = 'active' AND pl.party_id IN ($partyPlaceholders)
+        ORDER BY d.serial_no ASC, d.size_min ASC
+    ");
+    $priceRows->execute($partyIds);
+    $priceRanges = [];
+    foreach ($priceRows->fetchAll(PDO::FETCH_ASSOC) as $priceRow) {
+        $priceRanges[(int)$priceRow['party_id']][$priceRow['service_type']][] = $priceRow;
+    }
+
+    $packetQuery = $pdo->prepare("
+        SELECT p.id, p.assigned_party_id, p.packet_no, p.diamond_no, p.current_stage, p.pcs,
+               COALESCE(p.current_weight, p.weight) AS current_weight,
+               p.assigned_factory_type, vendor.boil_price_per_carat,
+               k.kapan_code
+        FROM packets p
+        LEFT JOIN kapans k ON k.id = p.kapan_id
+        LEFT JOIN parties vendor ON vendor.id = p.assigned_party_id
+        WHERE p.assigned_party_id IN ($partyPlaceholders)
+          AND (p.status = 'in_process' OR p.diamond_status IN ('available', 'assigned_to_jangad', 'in_process', 'partially_returned'))
+          AND p.current_stage != 'polish_stock'
+          AND p.status NOT IN ('completed', 'in_polish_stock', 'boil_ready', 'sold', 'reassorted')
+          AND COALESCE(p.is_reassorted, 0) = 0
+        ORDER BY p.assigned_party_id ASC, p.current_stage ASC, p.id DESC
+    ");
+    $packetQuery->execute($partyIds);
+
+    foreach ($packetQuery->fetchAll(PDO::FETCH_ASSOC) as $assignedPacket) {
+        $partyId = (int)$assignedPacket['assigned_party_id'];
+        $stageCode = strtolower(trim((string)$assignedPacket['current_stage']));
+        $serviceType = $serviceByStage[$stageCode] ?? '';
+        $weight = (float)$assignedPacket['current_weight'];
+        $pcs = max(0, (int)$assignedPacket['pcs']);
+        $factoryType = (string)($assignedPacket['assigned_factory_type'] ?? '');
+        $pricing = calculate_outsource_packet_pricing(
+            $priceRanges[$partyId][$serviceType] ?? [],
+            $serviceType,
+            $weight,
+            $pcs,
+            $factoryType,
+            max(0.0, (float)($assignedPacket['boil_price_per_carat'] ?? 0))
+        );
+
+        $assignedPacket['stage_label'] = $stageNameByCode[$stageCode] ?? ucfirst(str_replace('_', ' ', $stageCode));
+        $assignedPacket['service_type'] = $serviceType;
+        $assignedPacket['factory_type_label'] = match ($factoryType) {
+            'scap' => 'SCAP',
+            'coating' => 'Coating',
+            'normal' => 'Normal',
+            default => '—',
+        };
+        $assignedPacket['rate'] = $pricing['rate'];
+        $assignedPacket['rate_basis'] = $pricing['rate_basis'];
+        $assignedPacket['amount'] = $pricing['amount'];
+        $assignedPacket['price_note'] = $pricing['note'];
+        $assignedWorkByParty[$partyId][] = $assignedPacket;
+    }
+}
 ?>
 
 <!-- =======================================================================
@@ -179,22 +272,22 @@ $parties = array_slice($allParties, $pagData['offset'], $pagData['per_page']);
      ======================================================================= -->
 <?php if ($section === 'broker'): ?>
     <?= render_page_header(
-        'દલાલ ડિરેક્ટરી (Diamond Brokers)',
-        'હીરા બજારના તમામ સક્રિય દલાલો (Brokers) અને દલાલી કમિશન વિગતો',
+        'દલાલ ડિરેક્ટરી',
+        'હીરા બજારના સક્રિય દલાલો અને કમિશન વિગતો',
         'handshake',
         '
         <div class="d-flex flex-wrap gap-2">
             <a href="' . BASE_URL . '/modules/reports/export.php?type=parties&type_filter=broker" class="btn btn-outline-success px-3 shadow-sm">' . svg_icon('file-excel', 'me-1') . 'Excel Export</a>
             <a href="' . BASE_URL . '/modules/finance/brokerage.php" class="btn btn-outline-primary px-3 shadow-sm">' . svg_icon('wallet', 'me-1') . 'દલાલી હિસાબ</a>
-            <a href="' . BASE_URL . '/modules/parties/create.php?type=broker" class="btn btn-primary px-3 shadow-sm">' . svg_icon('plus', 'me-1') . 'નવો દલાલ (Add Broker)</a>
+            <a href="' . BASE_URL . '/modules/parties/create.php?type=broker" class="btn btn-primary px-3 shadow-sm">' . svg_icon('plus', 'me-1') . 'નવો દલાલ</a>
         </div>
         '
     ) ?>
 
 <?php elseif ($section === 'outsource'): ?>
     <?= render_page_header(
-        'આઉટસોર્સ યુનિટ્સ & વેન્ડર્સ (Outsource Units & Labs)',
-        'Galaxy Scanning, Laser Sawing (LS), કારખાનું અને GIA લેબોરેટરીઝ',
+        'આઉટસોર્સ યુનિટ્સ & લેબ્સ',
+        'Galaxy, Laser Sawing, કારખાનું અને GIA લેબોરેટરીઝ',
         'industry',
         '
         <div class="d-flex flex-wrap gap-2">
@@ -207,13 +300,13 @@ $parties = array_slice($allParties, $pagData['offset'], $pagData['per_page']);
 
 <?php else: ?>
     <?= render_page_header(
-        'પાર્ટી ડિરેક્ટરી (Parties / Customers & Suppliers)',
-        'રફ અને પોલિશ હીરાના તમામ ખરીદ-વેચાણ ગ્રાહકો તથા સપ્લાયર્સ',
+        'પાર્ટી ડિરેક્ટરી',
+        'રફ અને પોલિશ હીરાના ખરીદ-વેચાણ ગ્રાહકો તથા સપ્લાયર્સ',
         'users',
         '
         <div class="d-flex flex-wrap gap-2">
             <a href="' . BASE_URL . '/modules/reports/export.php?type=parties&type_filter=party" class="btn btn-outline-success px-3 shadow-sm">' . svg_icon('file-excel', 'me-1') . 'Excel Export</a>
-            <a href="' . BASE_URL . '/modules/parties/create.php?type=party" class="btn btn-primary px-3 shadow-sm">' . svg_icon('plus', 'me-1') . 'નવી પાર્ટી (Add Party)</a>
+            <a href="' . BASE_URL . '/modules/parties/create.php?type=party" class="btn btn-primary px-3 shadow-sm">' . svg_icon('plus', 'me-1') . 'નવી પાર્ટી</a>
         </div>
         '
     ) ?>
@@ -338,7 +431,7 @@ $parties = array_slice($allParties, $pagData['offset'], $pagData['per_page']);
                 <thead>
                     <tr>
                         <?php if ($section === 'broker'): ?>
-                            <th class="ps-3 text-nowrap">દલાલનું નામ (Broker Name)</th>
+                            <th class="ps-3 text-nowrap">દલાલનું નામ (Broker)</th>
                             <th class="text-nowrap">દલાલી પ્રકાર</th>
                             <th class="text-nowrap">સંપર્ક વ્યક્તિ</th>
                             <th class="text-nowrap">ફોન નંબર</th>
@@ -355,6 +448,7 @@ $parties = array_slice($allParties, $pagData['offset'], $pagData['per_page']);
                             <th class="text-nowrap">સંપર્ક વ્યક્તિ</th>
                             <th class="text-nowrap">ફોન નંબર</th>
                             <th class="text-nowrap">શહેર (City)</th>
+                            <th class="text-center text-nowrap">અસાઇન કામ / Pricing</th>
                             <th class="text-end text-nowrap">બિલિંગ / બાકી</th>
                             <th class="text-center text-nowrap">પેન્ડિંગ Jangad</th>
                             <th class="text-center text-nowrap">સ્થિતિ</th>
@@ -378,8 +472,11 @@ $parties = array_slice($allParties, $pagData['offset'], $pagData['per_page']);
                     <?php if (empty($parties)): ?>
                         <tr>
                             <td colspan="10" class="text-center py-5 text-muted">
-                                <?= svg_icon($section === 'broker' ? 'handshake' : ($section === 'outsource' ? 'industry' : 'users'), 'text-muted mb-2', 28) ?><br>
-                                કોઈ <?= $section === 'broker' ? 'દલાલ' : ($section === 'outsource' ? 'આઉટસોર્સ યુનિટ' : 'પાર્ટી') ?> રેકોર્ડ મળ્યો નથી.
+                                <div class="erp-table-empty-state">
+                                    <div class="mb-2 text-primary"><?= svg_icon($section === 'broker' ? 'handshake' : ($section === 'outsource' ? 'industry' : 'users'), '', 32) ?></div>
+                                    <div class="fw-bold text-dark mb-1">કોઈ <?= $section === 'broker' ? 'દલાલ' : ($section === 'outsource' ? 'આઉટસોર્સ યુનિટ' : 'પાર્ટી') ?> રેકોર્ડ મળ્યો નથી.</div>
+                                    <small class="text-muted">નવો રેકોર્ડ ઉમેરવા ઉપર આપેલ બટન પર ક્લિક કરો.</small>
+                                </div>
                             </td>
                         </tr>
                     <?php else: ?>
@@ -498,6 +595,23 @@ $parties = array_slice($allParties, $pagData['offset'], $pagData['per_page']);
                                         <?= svg_icon('location-dot', 'text-secondary me-1') ?>
                                         <strong><?= e($p['city'] ?: 'Surat') ?></strong>
                                     </td>
+                                    <?php
+                                    $assignedPackets = $assignedWorkByParty[(int)$p['id']] ?? [];
+                                    $assignedPcs = array_sum(array_map(static fn(array $row): int => (int)$row['pcs'], $assignedPackets));
+                                    $assignedWeight = array_sum(array_map(static fn(array $row): float => (float)$row['current_weight'], $assignedPackets));
+                                    ?>
+                                    <td class="text-center text-nowrap">
+                                        <?php if ($assignedPackets): ?>
+                                            <button type="button" class="btn btn-xs btn-outline-primary py-1 px-2"
+                                                    data-bs-toggle="collapse" data-bs-target="#assignedWork<?= (int)$p['id'] ?>"
+                                                    aria-expanded="false" aria-controls="assignedWork<?= (int)$p['id'] ?>">
+                                                <?= count($assignedPackets) ?> Packet
+                                            </button>
+                                            <small class="d-block text-muted"><?= $assignedPcs ?> Pcs · <?= format_carat($assignedWeight) ?></small>
+                                        <?php else: ?>
+                                            <span class="text-muted small">0 Packet</span>
+                                        <?php endif; ?>
+                                    </td>
                                     <td class="text-end font-mono text-nowrap">
                                         <?php 
                                         $dueAmt = (float)($p['total_billed'] ?? 0) - (float)($p['total_paid'] ?? 0);
@@ -529,6 +643,15 @@ $parties = array_slice($allParties, $pagData['offset'], $pagData['per_page']);
                                     </td>
                                     <td class="text-center table-actions pe-3 text-nowrap">
                                         <div class="d-inline-flex gap-1 align-items-center">
+                                            <?php if (!$isBlk): ?>
+                                                <button type="button" class="btn btn-xs btn-outline-success py-1 px-2"
+                                                        data-party-id="<?= (int)$p['id'] ?>"
+                                                        data-party-name="<?= e($p['party_name']) ?>"
+                                                        data-party-roles="<?= e('|' . implode('|', get_party_processing_roles($p)) . '|') ?>"
+                                                        onclick="openAssignWorkModal(this)" title="આ યુનિટને Packet assign કરો">
+                                                    <?= svg_icon('plus', 'me-1') ?>Assign
+                                                </button>
+                                            <?php endif; ?>
                                             <a href="<?= BASE_URL ?>/modules/staff_outsource/outsource_bills.php?party_id=<?= $p['id'] ?>" class="btn btn-xs btn-outline-primary py-1 px-2" title="બિલો જુઓ">
                                                 <?= svg_icon('receipt', 'me-1') ?>બિલ
                                             </a>
@@ -620,6 +743,58 @@ $parties = array_slice($allParties, $pagData['offset'], $pagData['per_page']);
                                     </td>
                                 <?php endif; ?>
                             </tr>
+                            <?php if ($section === 'outsource' && !empty($assignedPackets)): ?>
+                                <tr class="bg-light">
+                                    <td colspan="10" class="p-0">
+                                        <div class="collapse" id="assignedWork<?= (int)$p['id'] ?>">
+                                            <div class="p-3">
+                                                <div class="d-flex justify-content-between align-items-center mb-2">
+                                                    <strong class="text-dark">હાલનું Assigned Processing Work &amp; અંદાજિત ભાવ</strong>
+                                                    <span class="small text-muted">દર Outsource Unitના હાલના price list પ્રમાણે ગણ્યો છે.</span>
+                                                </div>
+                                                <div class="table-responsive">
+                                                    <table class="table table-sm table-bordered align-middle bg-white mb-0">
+                                                        <thead class="table-light">
+                                                            <tr>
+                                                                <th>Packet</th>
+                                                                <th>Kapan</th>
+                                                                <th>Processing Stage</th>
+                                                                <th>Factory Type</th>
+                                                                <th class="text-end">Pcs</th>
+                                                                <th class="text-end">Weight</th>
+                                                                <th class="text-end">Rate</th>
+                                                                <th class="text-end">અંદાજિત રકમ</th>
+                                                            </tr>
+                                                        </thead>
+                                                        <tbody>
+                                                            <?php foreach ($assignedPackets as $work): ?>
+                                                                <tr>
+                                                                    <td class="font-mono fw-semibold"><?= e($work['packet_no'] ?: ($work['diamond_no'] ?: '#' . $work['id'])) ?></td>
+                                                                    <td><?= e($work['kapan_code'] ?? '—') ?></td>
+                                                                    <td><?= e($work['stage_label']) ?></td>
+                                                                    <td><?= e($work['factory_type_label']) ?></td>
+                                                                    <td class="text-end"><?= (int)$work['pcs'] ?></td>
+                                                                    <td class="text-end font-mono"><?= format_carat((float)$work['current_weight']) ?></td>
+                                                                    <td class="text-end font-mono">
+                                                                        <?php if ($work['rate'] !== null): ?>
+                                                                            <?= format_inr((float)$work['rate']) ?> / <?= e($work['rate_basis']) ?>
+                                                                        <?php else: ?>
+                                                                            <span class="text-muted small"><?= e($work['price_note']) ?></span>
+                                                                        <?php endif; ?>
+                                                                    </td>
+                                                                    <td class="text-end font-mono fw-bold">
+                                                                        <?= $work['amount'] !== null ? format_inr((float)$work['amount']) : '<span class="text-muted">—</span>' ?>
+                                                                    </td>
+                                                                </tr>
+                                                            <?php endforeach; ?>
+                                                        </tbody>
+                                                    </table>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </td>
+                                </tr>
+                            <?php endif; ?>
                         <?php endforeach; ?>
                     <?php endif; ?>
                 </tbody>
@@ -629,6 +804,72 @@ $parties = array_slice($allParties, $pagData['offset'], $pagData['per_page']);
     </div>
 </div>
 
+<?php if ($section === 'outsource'): ?>
+    <div class="modal fade" id="assignWorkModal" tabindex="-1" aria-labelledby="assignWorkModalTitle" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered modal-lg">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <div>
+                        <h5 class="modal-title fw-bold" id="assignWorkModalTitle">Packet Assign કરો</h5>
+                        <small class="text-muted" id="assignWorkPartyName"></small>
+                    </div>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body">
+                    <input type="hidden" id="assignWorkCsrf" value="<?= e(get_csrf_token()) ?>">
+                    <div class="row g-2 mb-3">
+                        <div class="col-md-7">
+                            <label for="assignWorkStage" class="form-label small fw-bold">Processing Stage *</label>
+                            <select id="assignWorkStage" class="form-select" onchange="onAssignWorkStageChange()">
+                                <option value="">પહેલાં Stage પસંદ કરો...</option>
+                                <?php foreach ($assignmentStages as $stage): ?>
+                                    <option value="<?= e($stage['stage_code']) ?>"
+                                            data-party-role="<?= e(get_processing_stage_party_role($stage) ?? '') ?>">
+                                        <?= e($stage['stage_name']) ?>
+                                    </option>
+                                <?php endforeach; ?>
+                            </select>
+                        </div>
+                        <div class="col-md-5" id="assignWorkFactoryTypeWrap" style="display:none;">
+                            <label for="assignWorkFactoryType" class="form-label small fw-bold">Factory Type *</label>
+                            <select id="assignWorkFactoryType" class="form-select" onchange="loadAssignablePackets()">
+                                <option value="">Type પસંદ કરો...</option>
+                                <option value="scap">SCAP (Per Pcs)</option>
+                                <option value="coating">Coating (Per Weight)</option>
+                                <option value="normal">Normal (Per Weight)</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="input-group mb-2">
+                        <span class="input-group-text"><?= svg_icon('magnifying-glass') ?></span>
+                        <input type="search" id="assignWorkPacketSearch" class="form-control"
+                               placeholder="Packet No, Barcode અથવા Kapan શોધો..."
+                               oninput="scheduleAssignablePacketSearch()">
+                    </div>
+                    <div class="d-flex justify-content-between align-items-center mb-2 small">
+                        <span class="text-muted" id="assignWorkPacketStatus" role="status" aria-live="polite">
+                            Stage પસંદ કર્યા પછી unassigned packets દેખાશે.
+                        </span>
+                        <button type="button" class="btn btn-link btn-sm p-0 text-decoration-none"
+                                onclick="clearAssignablePacketSelection()">પસંદગી સાફ કરો</button>
+                    </div>
+                    <div id="assignWorkPacketResults" class="border rounded p-2" style="max-height: 340px; overflow:auto;"
+                         aria-label="Assignable packets">
+                        <div class="text-center text-muted py-3 small">Processing Stage પસંદ કરો.</div>
+                    </div>
+                    <div class="small text-muted mt-2">એક searchમાં વધુમાં વધુ 100 packets દેખાશે. બાકીના માટે Packet No/Barcodeથી search કરો.</div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">રદ કરો</button>
+                    <button type="button" class="btn btn-primary fw-bold" id="assignWorkSaveButton" onclick="saveAssignedPackets()">
+                        <?= svg_icon('check', 'me-1') ?>Selected Packets Assign કરો
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+<?php endif; ?>
+
 <!-- Block Confirmation Modal -->
 <div class="modal fade" id="partyBlockModal" tabindex="-1" aria-labelledby="partyBlockModalLabel" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered">
@@ -636,7 +877,7 @@ $parties = array_slice($allParties, $pagData['offset'], $pagData['per_page']);
             <?= csrf_field() ?>
             <input type="hidden" name="party_id" id="modalBlockPartyId" value="">
             <input type="hidden" name="action" value="block">
-            <input type="hidden" name="redirect" value="<?= htmlspecialchars($_SERVER['REQUEST_URI']) ?>">
+            <input type="hidden" name="redirect" value="<?= htmlspecialchars($_SERVER['REQUEST_URI'] ?? '') ?>">
             <div class="modal-header bg-danger text-white">
                 <h5 class="modal-title fw-bold" id="partyBlockModalLabel">
                     <?= svg_icon('ban', 'me-2') ?>બ્લોક કરો (Block Confirmation)
@@ -669,10 +910,216 @@ $parties = array_slice($allParties, $pagData['offset'], $pagData['per_page']);
     <?= csrf_field() ?>
     <input type="hidden" name="party_id" id="unblockPartyId" value="">
     <input type="hidden" name="action" value="unblock">
-    <input type="hidden" name="redirect" value="<?= htmlspecialchars($_SERVER['REQUEST_URI']) ?>">
+    <input type="hidden" name="redirect" value="<?= htmlspecialchars($_SERVER['REQUEST_URI'] ?? '') ?>">
 </form>
 
 <script>
+<?php if ($section === 'outsource'): ?>
+let assignWorkPartyId = 0;
+let assignWorkPartyRoles = [];
+let assignWorkSelectedPackets = new Set();
+let assignWorkSearchTimer = null;
+let assignWorkRequestVersion = 0;
+
+function openAssignWorkModal(button) {
+    assignWorkPartyId = parseInt(button.dataset.partyId || '0', 10);
+    assignWorkPartyRoles = (button.dataset.partyRoles || '').split('|').filter(Boolean);
+    assignWorkSelectedPackets = new Set();
+    document.getElementById('assignWorkPartyName').textContent = button.dataset.partyName || '';
+    document.getElementById('assignWorkPacketSearch').value = '';
+    document.getElementById('assignWorkFactoryType').value = '';
+    document.getElementById('assignWorkPacketStatus').textContent = 'Stage પસંદ કર્યા પછી unassigned packets દેખાશે.';
+
+    const stageSelect = document.getElementById('assignWorkStage');
+    let firstAvailableStage = '';
+    Array.from(stageSelect.options).forEach(option => {
+        if (!option.value) return;
+        const role = option.dataset.partyRole || '';
+        const available = role !== '' && assignWorkPartyRoles.includes(role);
+        option.disabled = !available;
+        option.hidden = !available;
+        if (available && !firstAvailableStage) firstAvailableStage = option.value;
+    });
+    stageSelect.value = firstAvailableStage;
+    onAssignWorkStageChange();
+
+    bootstrap.Modal.getOrCreateInstance(document.getElementById('assignWorkModal')).show();
+}
+
+function onAssignWorkStageChange() {
+    const stageSelect = document.getElementById('assignWorkStage');
+    const selectedOption = stageSelect.selectedOptions[0];
+    const isFactory = selectedOption?.dataset.partyRole === 'outsource_factory';
+    const typeWrap = document.getElementById('assignWorkFactoryTypeWrap');
+    if (typeWrap) typeWrap.style.display = isFactory ? 'block' : 'none';
+    if (!isFactory) document.getElementById('assignWorkFactoryType').value = '';
+    loadAssignablePackets();
+}
+
+function scheduleAssignablePacketSearch() {
+    clearTimeout(assignWorkSearchTimer);
+    assignWorkSearchTimer = setTimeout(loadAssignablePackets, 250);
+}
+
+function formatAssignmentInr(value) {
+    return new Intl.NumberFormat('en-IN', {
+        style: 'currency',
+        currency: 'INR',
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2
+    }).format(Number(value) || 0);
+}
+
+function updateAssignmentSelectionCount() {
+    const count = assignWorkSelectedPackets.size;
+    document.getElementById('assignWorkPacketStatus').textContent = count
+        ? `${count} packet પસંદ કરેલ`
+        : 'કોઈ packet પસંદ નથી.';
+}
+
+function clearAssignablePacketSelection() {
+    assignWorkSelectedPackets.clear();
+    document.querySelectorAll('#assignWorkPacketResults input[type="checkbox"]').forEach(input => {
+        input.checked = false;
+    });
+    updateAssignmentSelectionCount();
+}
+
+async function loadAssignablePackets() {
+    const stage = document.getElementById('assignWorkStage').value;
+    const results = document.getElementById('assignWorkPacketResults');
+    if (!assignWorkPartyId || !stage) {
+        results.innerHTML = '<div class="text-center text-muted py-3 small">Processing Stage પસંદ કરો.</div>';
+        return;
+    }
+
+    const version = ++assignWorkRequestVersion;
+    const query = new URLSearchParams({
+        party_id: String(assignWorkPartyId),
+        stage,
+        factory_type: document.getElementById('assignWorkFactoryType').value,
+        q: document.getElementById('assignWorkPacketSearch').value.trim()
+    });
+    document.getElementById('assignWorkPacketStatus').textContent = 'Packets લોડ થઈ રહ્યા છે...';
+
+    try {
+        const response = await fetch('<?= BASE_URL ?>/ajax/unassigned_processing_packets.php?' + query.toString(), {
+            headers: { 'X-Requested-With': 'XMLHttpRequest' }
+        });
+        const data = await response.json();
+        if (version !== assignWorkRequestVersion) return;
+        if (!response.ok || !data.success) {
+            throw new Error(data.message || 'Packets લોડ થઈ શક્યા નથી.');
+        }
+
+        results.replaceChildren();
+        if (!data.packets.length) {
+            const empty = document.createElement('div');
+            empty.className = 'text-center text-muted py-3 small';
+            empty.textContent = 'આ search માટે કોઈ unassigned packet મળ્યો નથી.';
+            results.appendChild(empty);
+        } else {
+            data.packets.forEach(packet => {
+                const label = document.createElement('label');
+                label.className = 'd-flex align-items-center gap-2 border-bottom py-2 px-1 mb-0';
+                label.style.cursor = 'pointer';
+
+                const checkbox = document.createElement('input');
+                checkbox.type = 'checkbox';
+                checkbox.className = 'form-check-input m-0';
+                checkbox.value = String(packet.id);
+                checkbox.checked = assignWorkSelectedPackets.has(String(packet.id));
+                checkbox.addEventListener('change', () => {
+                    if (checkbox.checked) assignWorkSelectedPackets.add(checkbox.value);
+                    else assignWorkSelectedPackets.delete(checkbox.value);
+                    updateAssignmentSelectionCount();
+                });
+
+                const details = document.createElement('span');
+                details.className = 'flex-grow-1 min-w-0';
+                const packetTitle = document.createElement('strong');
+                packetTitle.className = 'd-block text-dark font-mono';
+                packetTitle.textContent = packet.packet_no || packet.diamond_no || `#${packet.id}`;
+                const packetMeta = document.createElement('small');
+                packetMeta.className = 'd-block text-muted';
+                packetMeta.textContent = `${packet.kapan_code || '—'} · હાલનું Stage: ${packet.current_stage_name} · ${packet.pcs} Pcs · ${Number(packet.weight).toFixed(3)} Ct`;
+                details.append(packetTitle, packetMeta);
+
+                const price = document.createElement('span');
+                price.className = 'text-end small font-monospace';
+                price.textContent = packet.amount !== null
+                    ? `${formatAssignmentInr(packet.rate)} / ${packet.rate_basis} · ${formatAssignmentInr(packet.amount)}`
+                    : packet.price_note;
+
+                label.append(checkbox, details, price);
+                results.appendChild(label);
+            });
+        }
+
+        const selectedCount = assignWorkSelectedPackets.size;
+        document.getElementById('assignWorkPacketStatus').textContent =
+            `${data.packets.length}${data.has_more ? '+' : ''} packets મળ્યા · ${selectedCount} પસંદ કરેલ`;
+    } catch (error) {
+        if (version !== assignWorkRequestVersion) return;
+        results.replaceChildren();
+        const message = document.createElement('div');
+        message.className = 'text-center text-danger py-3 small';
+        message.textContent = error.message;
+        results.appendChild(message);
+        document.getElementById('assignWorkPacketStatus').textContent = 'Packet list લોડ કરવામાં ક્ષતિ.';
+    }
+}
+
+async function saveAssignedPackets() {
+    if (!assignWorkSelectedPackets.size) {
+        alert('કૃપા કરીને ઓછામાં ઓછો એક packet પસંદ કરો.');
+        return;
+    }
+
+    const stageSelect = document.getElementById('assignWorkStage');
+    const stage = stageSelect.value;
+    const factoryType = document.getElementById('assignWorkFactoryType').value;
+    if (stageSelect.selectedOptions[0]?.dataset.partyRole === 'outsource_factory' && !factoryType) {
+        alert('Factory Type પસંદ કરો.');
+        return;
+    }
+
+    const button = document.getElementById('assignWorkSaveButton');
+    const originalText = button.innerHTML;
+    button.disabled = true;
+    button.textContent = 'Assign થઈ રહ્યું છે...';
+    const body = new URLSearchParams({
+        csrf_token: document.getElementById('assignWorkCsrf').value,
+        packet_ids: JSON.stringify(Array.from(assignWorkSelectedPackets)),
+        target_stage: stage,
+        assigned_party_id: String(assignWorkPartyId),
+        assigned_factory_type: factoryType,
+        require_unassigned: '1',
+        remarks: 'Manually assigned from Outsource Units'
+    });
+
+    try {
+        const response = await fetch('<?= BASE_URL ?>/modules/process/ajax_update_stage.php', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/x-www-form-urlencoded',
+                'X-Requested-With': 'XMLHttpRequest'
+            },
+            body: body.toString()
+        });
+        const data = await response.json();
+        if (!response.ok || !data.success) {
+            throw new Error(data.message || data.error || 'Packet assign થઈ શક્યો નથી.');
+        }
+        window.location.reload();
+    } catch (error) {
+        alert(error.message);
+        button.disabled = false;
+        button.innerHTML = originalText;
+    }
+}
+<?php endif; ?>
+
 function openBlockModal(id, name) {
     document.getElementById('modalBlockPartyId').value = id;
     document.getElementById('modalBlockPartyName').innerText = "'" + name + "'";
@@ -681,10 +1128,10 @@ function openBlockModal(id, name) {
 }
 
 function unblockParty(id, name) {
-    if (confirm("શું તમે ખરેખર '" + name + "' ને અન-બ્લોક કરવા માંગો છો? અન-બ્લોક કર્યા પછી તેમના નામ પર ફરીથી ખરીદી, વેચાણ અને જાંગડ શરૂ થઈ જશે.")) {
+    erpConfirmAction("'" + name + "' અન-બ્લોક કરો?", () => {
         document.getElementById('unblockPartyId').value = id;
         document.getElementById('unblockPartyForm').submit();
-    }
+    }, {danger:false, confirmText:'અન-બ્લોક'});
 }
 </script>
 

@@ -282,9 +282,9 @@ require_once __DIR__ . '/../../includes/header.php';
                 <table class="table table-diamond align-middle mb-0">
                     <thead>
                         <tr>
-                            <th>Sub Diamond Number</th>
+                            <th>Sub Diamond No.</th>
                             <th>Barcode</th>
-                            <th class="text-end">Current Weight (Ct)</th>
+                            <th class="text-end">Current Wt (Ct)</th>
                             <th>Current Stage</th>
                             <th>Location</th>
                             <th class="text-center">Action</th>

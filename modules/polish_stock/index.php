@@ -61,20 +61,20 @@ $topsCount = (int)$pdo->query("SELECT COUNT(*) FROM tops_records WHERE status = 
 
 <!-- Master Inventory Segmented Tab Bar -->
 <?= render_segmented_tabs([
-    ['url' => BASE_URL . '/modules/polish_stock/index.php', 'label' => 'Polish Stock (હાજર સ્ટોક)', 'icon' => 'gem', 'count' => $polishStockCount, 'active' => true],
-    ['url' => BASE_URL . '/modules/polish_stock/gia.php', 'label' => 'GIA સર્ટિફિકેશન (Lab Tracker)', 'icon' => 'award'],
-    ['url' => BASE_URL . '/modules/rough_purchase/index.php?status=in_stock', 'label' => 'Rough In-Stock (રફ હાજર)', 'icon' => 'shapes', 'count' => $roughStockCount],
-    ['url' => BASE_URL . '/modules/tops/index.php', 'label' => 'Tops (Scrap રદિયો)', 'icon' => 'recycle', 'count' => $topsCount],
+    ['url' => BASE_URL . '/modules/polish_stock/index.php', 'label' => 'પોલિશ સ્ટોક', 'icon' => 'gem', 'count' => $polishStockCount, 'active' => true],
+    ['url' => BASE_URL . '/modules/polish_stock/gia.php', 'label' => 'GIA સર્ટિફિકેશન', 'icon' => 'award'],
+    ['url' => BASE_URL . '/modules/rough_purchase/index.php?status=in_stock', 'label' => 'રફ હાજર સ્ટોક', 'icon' => 'shapes', 'count' => $roughStockCount],
+    ['url' => BASE_URL . '/modules/tops/index.php', 'label' => 'ટોપ્સ / રદિયો', 'icon' => 'recycle', 'count' => $topsCount],
     ['url' => BASE_URL . '/modules/admin/upload_stock.php', 'label' => 'Excel અપલોડ', 'icon' => 'file-arrow-up'],
 ]) ?>
 
 <!-- Standardized Enterprise Page Header -->
 <?= render_page_header(
-    'Polish Stock વ્યવસ્થાપન (Finished Diamonds)',
+    'પોલિશ સ્ટોક વ્યવસ્થાપન',
     '',
     'gem',
-    '<a href="' . BASE_URL . '/modules/reports/export.php?type=polish_stock' . (!empty($_SERVER['QUERY_STRING']) ? '&' . htmlspecialchars($_SERVER['QUERY_STRING']) : '') . '" class="btn btn-outline-success px-3 shadow-sm text-nowrap">' . svg_icon('file-excel', 'me-1') . 'Excel સ્ટોક Export</a>' .
-    '<a href="' . BASE_URL . '/modules/polish_stock/create.php" class="btn btn-primary px-3 shadow-sm text-nowrap">' . svg_icon('plus', 'me-1') . '<span class="d-none d-sm-inline">નવો </span>Polish Stock<span class="d-none d-md-inline"> ઉમેરો</span></a>'
+    '<a href="' . BASE_URL . '/modules/reports/export.php?type=polish_stock' . (!empty($_SERVER['QUERY_STRING']) ? '&' . htmlspecialchars($_SERVER['QUERY_STRING']) : '') . '" class="btn btn-outline-success px-3 shadow-sm text-nowrap">' . svg_icon('file-excel', 'me-1') . 'Excel Export</a>' .
+    '<a href="' . BASE_URL . '/modules/polish_stock/create.php" class="btn btn-primary px-3 shadow-sm text-nowrap">' . svg_icon('plus', 'me-1') . 'નવો સ્ટોક ઉમેરો</a>'
 ) ?>
 
 <!-- Donezo Metric Stat Cards -->

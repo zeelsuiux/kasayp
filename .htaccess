@@ -10,19 +10,19 @@ Options -Indexes
 ServerSignature Off
 
 # Block direct access to sensitive file extensions
-<FilesMatch "\.(sql|bat|ps1|log|md|txt|env|ini|yml|yaml|json|lock|bak|sh)$">
+<FilesMatch "\.(sql|bat|ps1|log|md|txt|env|ini|yml|yaml|json|lock|bak|sh|sqlite|db)$">
     Require all denied
 </FilesMatch>
 
 # Block web access to internal source directories
 <IfModule mod_rewrite.c>
     RewriteEngine On
-    RewriteRule ^(config|includes|database|backups|migrations|scratch|logs)(/.*)?$ - [F,L,NC]
+    RewriteRule ^(config|includes|database|backups|migrations|scratch|logs|storage)(/.*)?$ - [F,L,NC]
 </IfModule>
 
 # Secondary protection rule
 <IfModule !mod_rewrite.c>
-    RedirectMatch 403 ^/(config|includes|database|backups|migrations|scratch|logs)(/.*)?$
+    RedirectMatch 403 ^/(config|includes|database|backups|migrations|scratch|logs|storage)(/.*)?$
 </IfModule>
 
 # Security HTTP Headers

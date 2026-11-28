@@ -44,7 +44,16 @@ if (!defined('BASE_URL')) {
     if ($envBase) {
         define('BASE_URL', rtrim($envBase, '/'));
     } else {
-        define('BASE_URL', $protocol . $host . '/projects/kasyap');
+        // If accessed under /projects/kasyap (e.g. local XAMPP)
+        if (isset($_SERVER['SCRIPT_NAME']) && strpos($_SERVER['SCRIPT_NAME'], '/projects/kasyap') !== false) {
+            $basePath = '/projects/kasyap';
+        } elseif ($isLocalNetwork) {
+            $basePath = '/projects/kasyap';
+        } else {
+            // Live domain/subdomain root (e.g. kasyap.mymetaji.com)
+            $basePath = '';
+        }
+        define('BASE_URL', $protocol . $host . $basePath);
     }
 }
 

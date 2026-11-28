@@ -298,9 +298,9 @@ require_once __DIR__ . '/../../includes/header.php';
                             <thead class="table-light">
                                 <tr>
                                     <th>Kapan Name (કાપનનું નામ) *</th>
-                                    <th>Rough Number (સમાવિષ્ટ રફ પેકેટ્સ) *</th>
+                                    <th>Rough No. (સમાવિષ્ટ રફ પેકેટ્સ) *</th>
                                     <th class="text-center">Total Pcs *</th>
-                                    <th class="text-end">Total Weight (Ct) *</th>
+                                    <th class="text-end">Total Wt (Ct) *</th>
                                     <th class="text-end">Rough Cost (પડતર ₹) *</th>
                                     <th class="text-center">Action</th>
                                 </tr>
@@ -438,7 +438,7 @@ document.addEventListener('DOMContentLoaded', function () {
             </td>
             <td class="text-center">
                 <button type="button" class="btn btn-outline-danger btn-sm remove-kapan-btn p-1" title="આ કાપન હટાવો" onclick="removeKapanRow(this)">
-                    ' + window.svgIcon('trash-can') + '
+                    ${window.svgIcon('trash-can')}
                 </button>
             </td>
         `;
@@ -461,7 +461,7 @@ document.addEventListener('DOMContentLoaded', function () {
                             const packet = availablePackets.find(p => p.key === data.value);
                             let label = data.text || '';
                             if (packet) {
-                                label = (packet.part_name || packet.rough_number || 'Rough') + ' (' + packet.weight.toFixed(3) + ' ct)';
+                                label = (packet.part_name || packet.rough_number || 'Rough') + ' (' +                                 packet.weight.toFixed(3) + ' ct)';
                             } else {
                                 const match = label.match(/^([^\—\-]+)[\—\-]\s*([0-9\.]+\s*ct)/i);
                                 if (match) label = match[1].trim() + ' (' + match[2].trim() + ')';

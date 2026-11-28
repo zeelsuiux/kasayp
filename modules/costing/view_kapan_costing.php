@@ -44,8 +44,115 @@ $topsStmt = $pdo->prepare("SELECT COALESCE(SUM(total_value), 0) FROM tops_record
 $topsStmt->execute([$id]);
 $topsRecoveryValue = (float)$topsStmt->fetchColumn();
 
+// Master Stages in exact ERP order
+$masterStages = $pdo->query("
+    SELECT stage_code, stage_name, sort_order 
+    FROM processing_stages 
+    ORDER BY sort_order ASC, id ASC
+")->fetchAll(PDO::FETCH_ASSOC);
+
+$historyCostExpression = "COALESCE(
+    NULLIF(pph.cost, 0),
+    CAST(JSON_UNQUOTE(JSON_EXTRACT(pph.outsource_rate_snapshot, '$.amount')) AS DECIMAL(15,2)),
+    0
+)";
+
+// Stage-wise processing history
+$stageStmt = $pdo->prepare("
+    SELECT
+        LOWER(TRIM(pph.stage)) AS stage_code,
+        COUNT(DISTINCT pph.packet_id) AS packet_pcs,
+        COALESCE(SUM($historyCostExpression), 0) AS stage_cost,
+        COALESCE(SUM(pph.input_weight), 0) AS input_weight,
+        COALESCE(SUM(pph.output_weight), 0) AS output_weight
+    FROM packet_process_history pph
+    INNER JOIN packets p ON p.id = pph.packet_id
+    WHERE p.kapan_id = ?
+    GROUP BY LOWER(TRIM(pph.stage))
+");
+$stageStmt->execute([$id]);
+$histMap = [];
+foreach ($stageStmt->fetchAll(PDO::FETCH_ASSOC) as $hr) {
+    $histMap[$hr['stage_code']] = $hr;
+}
+
+// Current packets per stage
+$curStmt = $pdo->prepare("
+    SELECT
+        LOWER(TRIM(current_stage)) AS stage_code,
+        COUNT(*) AS packet_pcs,
+        COALESCE(SUM(weight), 0) AS input_weight,
+        COALESCE(SUM(polish_weight), 0) AS output_weight
+    FROM packets
+    WHERE kapan_id = ?
+    GROUP BY LOWER(TRIM(current_stage))
+");
+$curStmt->execute([$id]);
+$curMap = [];
+foreach ($curStmt->fetchAll(PDO::FETCH_ASSOC) as $cr) {
+    $curMap[$cr['stage_code']] = $cr;
+}
+
+$stageCosts = [];
+$stageRecordedCost = 0.0;
+
+foreach ($masterStages as $ms) {
+    $code = strtolower(trim($ms['stage_code']));
+    $hist = $histMap[$code] ?? null;
+    $cur = $curMap[$code] ?? null;
+
+    if (!$hist) {
+        if ($code === 'ls' && isset($histMap['laser'])) $hist = $histMap['laser'];
+        elseif ($code === 'boil' && isset($histMap['boiling'])) $hist = $histMap['boiling'];
+        elseif ($code === 'polished' && isset($histMap['polish_stock'])) $hist = $histMap['polish_stock'];
+    }
+    if (!$cur) {
+        if ($code === 'ls' && isset($curMap['laser'])) $cur = $curMap['laser'];
+        elseif ($code === 'boil' && isset($curMap['boiling'])) $cur = $curMap['boiling'];
+        elseif ($code === 'polished' && isset($curMap['polish_stock'])) $cur = $curMap['polish_stock'];
+    }
+
+    $pcs = null;
+    $inWt = null;
+    $outWt = null;
+    $cost = 0.0;
+
+    if ($hist) {
+        $pcs = (int)$hist['packet_pcs'];
+        $inWt = (float)$hist['input_weight'];
+        $outWt = (float)$hist['output_weight'];
+        $cost = (float)$hist['stage_cost'];
+    }
+    if ($cur) {
+        $pcs = max((int)$pcs, (int)$cur['packet_pcs']);
+        $inWt = max((float)$inWt, (float)$cur['input_weight']);
+        $outWt = max((float)$outWt, (float)$cur['output_weight']);
+    }
+
+    if ($cost <= 0) {
+        if ($code === 'galaxy' && (float)$kapan['galaxy_cost'] > 0) {
+            $cost = (float)$kapan['galaxy_cost'];
+        } elseif (($code === 'ls' || $code === 'laser') && (float)$kapan['ls_cost'] > 0) {
+            $cost = (float)$kapan['ls_cost'];
+        } elseif (($code === 'factory' || $code === 'labour') && (float)$kapan['labour_cost'] > 0) {
+            $cost = (float)$kapan['labour_cost'];
+        } elseif (($code === 'boil' || $code === 'boiling') && (float)$kapan['other_cost'] > 0) {
+            $cost = (float)$kapan['other_cost'];
+        }
+    }
+
+    $stageRecordedCost += $cost;
+    $stageCosts[] = [
+        'stage' => '#' . $ms['sort_order'] . ' ' . $ms['stage_name'],
+        'packet_pcs' => $pcs > 0 ? $pcs : null,
+        'input_weight' => $inWt > 0 ? $inWt : null,
+        'output_weight' => $outWt > 0 ? $outWt : null,
+        'stage_cost' => $cost
+    ];
+}
+
 // Cost calculations
-$processCost = (float)$kapan['galaxy_cost'] + (float)$kapan['ls_cost'] + (float)$kapan['labour_cost'] + (float)$kapan['other_cost'];
+$processCost = max($stageRecordedCost, (float)$kapan['galaxy_cost'] + (float)$kapan['ls_cost'] + (float)$kapan['labour_cost'] + (float)$kapan['other_cost']);
 $grossCost = (float)$kapan['rough_cost'] + $processCost;
 $netCost = max(0, $grossCost - $topsRecoveryValue);
 
@@ -83,7 +190,30 @@ $perCt = ($polWt > 0) ? round($netCost / $polWt, 2) : 0;
     </div>
 </div>
 
-<div class="row g-4 mb-4">
+<style>
+.kapan-costing-tables .table-responsive {
+    overflow-x: hidden !important;
+}
+
+.kapan-costing-tables .table-responsive > .table {
+    width: 100% !important;
+    min-width: 0 !important;
+    max-width: 100% !important;
+    table-layout: fixed;
+}
+
+.kapan-costing-tables .table th,
+.kapan-costing-tables .table td {
+    white-space: normal !important;
+    overflow-wrap: anywhere;
+}
+
+.kapan-costing-tables .table td.text-end {
+    overflow-wrap: normal;
+}
+</style>
+
+<div class="row g-4 mb-4 kapan-costing-tables">
     <!-- Cost Breakdown Table -->
     <div class="col-12 col-lg-6">
         <div class="erp-form-card h-100">
@@ -135,6 +265,52 @@ $perCt = ($polWt > 0) ? round($netCost / $polWt, 2) : 0;
                             </tr>
                         </tbody>
                     </table>
+                </div>
+                <div class="border-top px-3 py-2 bg-light">
+                    <div class="fw-bold text-dark d-flex align-items-center gap-2 mb-2">
+                        <?= svg_icon('layer-group', 'text-primary', 15) ?>
+                        <span>Processing Stage-wise ખર્ચ</span>
+                    </div>
+                    <div class="table-responsive">
+                        <table class="table table-sm table-bordered align-middle mb-0 bg-white">
+                            <thead class="table-light">
+                                <tr>
+                                    <th>Processing Stage</th>
+                                    <th class="text-center">Diamond Pcs</th>
+                                    <th class="text-end">Input Wt</th>
+                                    <th class="text-end">Output Wt</th>
+                                    <th class="text-end">ખર્ચ</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <?php if (empty($stageCosts)): ?>
+                                    <tr>
+                                        <td colspan="5" class="text-center text-muted py-3">હજુ processing history મુજબ કોઈ stage ખર્ચ નથી.</td>
+                                    </tr>
+                                <?php else: ?>
+                                    <?php foreach ($stageCosts as $stageCost): 
+                                        $pcsVal = $stageCost['packet_pcs'] !== null ? number_format((int)$stageCost['packet_pcs']) . ' Pcs' : '<span class="text-muted">-</span>';
+                                        $inWtVal = $stageCost['input_weight'] !== null ? format_carat((float)$stageCost['input_weight']) : '<span class="text-muted">-</span>';
+                                        $outWtVal = $stageCost['output_weight'] !== null ? format_carat((float)$stageCost['output_weight']) : '<span class="text-muted">-</span>';
+                                        $costVal = (float)$stageCost['stage_cost'];
+                                        $costClass = $costVal > 0 ? 'text-primary fw-bold' : 'text-muted';
+                                    ?>
+                                        <tr>
+                                            <td><strong class="text-dark"><?= e((string)$stageCost['stage']) ?></strong></td>
+                                            <td class="text-center font-mono"><?= $pcsVal ?></td>
+                                            <td class="text-end font-mono"><?= $inWtVal ?></td>
+                                            <td class="text-end font-mono"><?= $outWtVal ?></td>
+                                            <td class="text-end font-mono <?= $costClass ?>"><?= format_inr($costVal) ?></td>
+                                        </tr>
+                                    <?php endforeach; ?>
+                                    <tr class="table-primary">
+                                        <td colspan="4" class="fw-bold text-end">કુલ Stage ખર્ચ:</td>
+                                        <td class="text-end fw-bold text-primary"><?= format_inr($stageRecordedCost) ?></td>
+                                    </tr>
+                                <?php endif; ?>
+                            </tbody>
+                        </table>
+                    </div>
                 </div>
             </div>
         </div>

@@ -699,7 +699,7 @@ $formActionQuery = ($sourceMode === 'boil_reassort')
                                         <th style="width: 17%;">Assort No (હાયરાર્કી) *</th>
                                         <th style="width: 25%;">ભાગનું નામ (Part Name) *</th>
                                         <th style="width: 9%;">નંગ (PCs)</th>
-                                        <th style="width: 14%;">વજન (Weight Ct) *</th>
+                                        <th style="width: 14%;">વજન (Wt Ct) *</th>
                                         <th style="width: 15%;">અંદાજિત ભાવ (Rate ₹/Ct)</th>
                                         <th style="width: 15%;">અંદાજિત રકમ (Total ₹)</th>
                                         <th style="width: 5%;" class="text-center">એક્શન</th>
@@ -722,13 +722,13 @@ $formActionQuery = ($sourceMode === 'boil_reassort')
                                             </div>
                                         </td>
                                         <td>
-                                            <div class="input-group" title="કુલ સરેરાશ કેરેટ દીઠ ભાવ (Total Average Ct Price)">
+                                            <div class="input-group" title="કુલ સરેરાશ કેરેટ દીઠ ભાવ (Total Avg Ct Price)">
                                                 <span class="input-group-text font-mono text-success fw-bold">₹/ct</span>
                                                 <input type="text" id="footer_avg_rate" class="form-control font-mono fw-bold text-end text-success bg-white" value="0.00" readonly placeholder="Avg ₹">
                                             </div>
                                         </td>
                                         <td>
-                                            <div class="input-group" title="કુલ અંદાજિત કિંમત (Total Amount)">
+                                            <div class="input-group" title="કુલ અંદાજિત કિંમત (Total Amt)">
                                                 <span class="input-group-text font-mono text-primary fw-bold">₹</span>
                                                 <input type="text" id="footer_total_amount" class="form-control font-mono fw-bold text-end text-primary bg-white" value="0.00" readonly placeholder="Total ₹">
                                             </div>
@@ -1157,7 +1157,7 @@ document.addEventListener('DOMContentLoaded', function () {
             pcsBox.style.borderColor = (pcsDifference === 0) ? '#cbd5e1' : '#fca5a5';
         }
 
-        // 7. Color Logic & 2% Weight & Pcs Validation Enforcement
+        // 7. Color Logic & 2% Wt & Pcs Validation Enforcement
         if (lossRoughWeight < -0.0001) {
             // Negative Loss: Allocated > Total Rough
             lossDisplayEl.style.color = '#dc2626'; // RED

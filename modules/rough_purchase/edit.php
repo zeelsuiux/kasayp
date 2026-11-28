@@ -45,6 +45,7 @@ $activeSafes = get_active_safes();
 $activeDabbas = get_active_dabbas();
 $activeTags = get_active_tags();
 $activeProcessTags = get_active_process_tags();
+$activeRoughColorTags = get_all_color_tags_with_descriptions('rough', true);
 if (!empty($purchase['party_id']) && !in_array($purchase['party_id'], array_column($parties, 'id'))) {
     $curP = $pdo->query("SELECT id, party_name, city FROM parties WHERE id = " . (int)$purchase['party_id'])->fetch(PDO::FETCH_ASSOC);
     if ($curP) $parties[] = $curP;
@@ -104,6 +105,8 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
     $destination     = trim($_POST['destination'] ?? ($purchase['destination'] ?? 'Surat'));
     $tag             = trim($_POST['tag'] ?? ($purchase['tag'] ?? 'Rough'));
     $processTag      = trim($_POST['process_tag'] ?? ($purchase['process_tag'] ?? 'Assort'));
+    $colorTag        = !empty($_POST['color_tag']) ? trim($_POST['color_tag']) : null;
+    $colorDescription= !empty($_POST['color_description']) ? trim($_POST['color_description']) : null;
 
     // Check available weight adjustment
     $weightDiff = $weight - (float)$purchase['weight'];
@@ -131,7 +134,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
                 price_per_carat_inr = ?, payment_amount = ?, brokerage_percent = ?,
                 brokerage_amount = ?, gst_percent = ?, ac_percent = ?, ac_amount = ?, gst_amount = ?, ac_gst_amount = ?, net_payment = ?, due_days = ?,
                 due_date = ?, product_description = ?, safe = ?, dabba = ?, destination = ?,
-                tag = ?, process_tag = ?
+                tag = ?, process_tag = ?, color_tag = ?, color_description = ?
                 WHERE id = ?");
 
             $stmt->execute([
@@ -140,7 +143,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
                 $pricePerCarat, $paymentAmount, $brokeragePct,
                 $brokerageAmount, $gstPercent, $acPercent, $acAmount, $gstAmount, $acGstAmount, $netPayment, $dueDays,
                 $dueDate, $description, $safe, $dabba, $destination,
-                $tag, $processTag, $id
+                $tag, $processTag, $colorTag, $colorDescription, $id
             ]);
 
             // Adjust party ledger balance if party is unchanged and payment pending
@@ -280,6 +283,36 @@ require_once __DIR__ . '/../../includes/header.php';
                                 <?php endforeach; ?>
                             </div>
                         </div>
+
+                        <!-- Color Tag & Color Description (રફ કલર માસ્ટર) -->
+                        <div class="col-md-6">
+                            <label class="form-label small fw-bold text-dark d-flex align-items-center justify-content-between mb-1.5">
+                                <span><?= svg_icon('palette', 'text-warning me-1') ?>COLOR TAG (કલર ટેગ)</span>
+                                <a href="<?= BASE_URL ?>/modules/admin/settings.php?tab=rough_colors" target="_blank" class="text-decoration-none small text-warning-emphasis fw-medium" style="font-size: 0.75rem;">
+                                    <?= svg_icon('plus', 'me-0.5', 12) ?>સેટિંગ્સમાં નવો કલર ટેગ
+                                </a>
+                            </label>
+                            <select name="color_tag" id="rough_color_tag_select" class="form-select fw-semibold no-search">
+                                <option value="">-- કલર ટેગ પસંદ કરો (Select Color Tag) --</option>
+                                <?php foreach ($activeRoughColorTags as $rct): ?>
+                                    <option value="<?= e($rct['tag_name']) ?>" data-tag-id="<?= (int)$rct['id'] ?>" data-hex="<?= e($rct['color_hex']) ?>" <?= ($purchase['color_tag'] ?? '') === $rct['tag_name'] ? 'selected' : '' ?>>
+                                        <?= e($rct['tag_name']) ?>
+                                    </option>
+                                <?php endforeach; ?>
+                            </select>
+                            <small class="text-muted" style="font-size: 0.72rem;">રફ હીરાનો મુખ્ય કલર ગ્રૂપ (White, LB, DB, Cape/Yellow, Greenish, Grey, Fancy વગેરે)</small>
+                        </div>
+
+                        <div class="col-md-6">
+                            <label class="form-label small fw-bold text-dark d-flex align-items-center justify-content-between mb-1.5">
+                                <span><?= svg_icon('tag', 'text-info me-1') ?>COLOR DESCRIPTION (કલર વિગત / શેડ)</span>
+                                <span class="text-muted small" style="font-size: 0.75rem;">ટેગ મુજબ ફિલ્ટર</span>
+                            </label>
+                            <select name="color_description" id="rough_color_desc_select" class="form-select fw-semibold no-search" data-current-val="<?= e($purchase['color_description'] ?? '') ?>">
+                                <option value="">-- કલર વિગત પસંદ કરો (Select Description) --</option>
+                            </select>
+                            <small class="text-muted" style="font-size: 0.72rem;">કલર ટેગ પસંદ કરતાં તેના ચોક્કસ શેડ્સ દેખાશે (દા.ત. Clean White, Milky, LB 1, વગેરે)</small>
+                        </div>
                     </div>
                 </div>
             </div>
@@ -319,7 +352,7 @@ require_once __DIR__ . '/../../includes/header.php';
                             <input type="number" name="pcs" id="pcs" class="form-control font-mono" value="<?= (int)$purchase['pcs'] ?>" min="0">
                         </div>
                         <div class="col-md-4">
-                            <label class="form-label small fw-bold text-muted">કુલ વજન (Weight Carat) *</label>
+                            <label class="form-label small fw-bold text-muted">કુલ વજન (Wt Carat) *</label>
                             <input min="0" type="number" step="0.01" name="weight" id="weight" class="form-control font-mono fw-bold text-primary" value="<?= number_format((float)$purchase['weight'], 2, '.', '') ?>" required oninput="if(parseFloat(this.value)<0) this.value=0;">
                         </div>
                         <div class="col-md-4">
@@ -547,6 +580,89 @@ function setupRadioGroup(groupSelector, activeClass, bgClass) {
 }
 setupRadioGroup('#tag_radio_group', 'border-primary', 'bg-primary-subtle');
 setupRadioGroup('#ptag_radio_group', 'border-success', 'bg-success-subtle');
+
+// Master Rough Color Tag & Description Dropdown sync
+const roughColorMaster = <?= json_encode($activeRoughColorTags, JSON_UNESCAPED_UNICODE) ?>;
+const roughColorTagSelect = document.getElementById('rough_color_tag_select');
+const roughColorDescSelect = document.getElementById('rough_color_desc_select');
+
+function populateRoughColorDescriptions(selectedTagName, preserveVal = '') {
+    if (!roughColorDescSelect) return;
+    
+    const currentVal = preserveVal || (roughColorDescSelect ? roughColorDescSelect.getAttribute('data-current-val') : '') || '';
+    const selectedTagVal = (selectedTagName || '').trim().toLowerCase();
+    const selOpt = roughColorTagSelect ? roughColorTagSelect.options[roughColorTagSelect.selectedIndex] : null;
+    const selectedTagId = selOpt ? selOpt.getAttribute('data-tag-id') : null;
+
+    const matchedTag = roughColorMaster.find(t => {
+        if (!selectedTagVal) return false;
+        if (selectedTagId && parseInt(t.id, 10) === parseInt(selectedTagId, 10)) return true;
+        const tName = (t.tag_name || '').trim().toLowerCase();
+        const tCode = (t.tag_code || '').trim().toLowerCase();
+        if (tName === selectedTagVal || tCode === selectedTagVal) return true;
+        if (selectedTagVal.startsWith(tName) || tName.startsWith(selectedTagVal)) return true;
+        return false;
+    });
+
+    roughColorDescSelect.innerHTML = '';
+
+    if (matchedTag && matchedTag.descriptions && matchedTag.descriptions.length > 0) {
+        const defOpt = document.createElement('option');
+        defOpt.value = '';
+        defOpt.textContent = '-- કલર વિગત પસંદ કરો (Select Description) --';
+        roughColorDescSelect.appendChild(defOpt);
+
+        matchedTag.descriptions.forEach(d => {
+            const opt = document.createElement('option');
+            opt.value = d.description_name;
+            opt.textContent = d.description_name + (d.description_code ? ' (' + d.description_code + ')' : '');
+            if (currentVal && currentVal === d.description_name) {
+                opt.selected = true;
+            }
+            roughColorDescSelect.appendChild(opt);
+        });
+    } else if (selectedTagVal) {
+        const opt = document.createElement('option');
+        opt.value = '';
+        opt.textContent = '-- કોઈ વિગત ઉપલબ્ધ નથી (No Description) --';
+        roughColorDescSelect.appendChild(opt);
+    } else {
+        const opt = document.createElement('option');
+        opt.value = '';
+        opt.textContent = '-- પહેલા કલર ટેગ પસંદ કરો (Select Color Tag First) --';
+        roughColorDescSelect.appendChild(opt);
+    }
+
+    // If TomSelect is initialized on roughColorDescSelect, synchronize its options
+    if (roughColorDescSelect.tomselect) {
+        const ts = roughColorDescSelect.tomselect;
+        ts.clear(true);
+        ts.clearOptions();
+        Array.from(roughColorDescSelect.options).forEach(o => {
+            ts.addOption({ value: o.value, text: o.textContent });
+        });
+        if (currentVal) {
+            ts.setValue(currentVal, true);
+        }
+        ts.refreshOptions(false);
+    }
+}
+
+roughColorTagSelect?.addEventListener('change', function() {
+    populateRoughColorDescriptions(this.value);
+});
+
+if (roughColorTagSelect && roughColorTagSelect.tomselect) {
+    roughColorTagSelect.tomselect.on('change', function(val) {
+        populateRoughColorDescriptions(val);
+    });
+}
+
+if (roughColorTagSelect && roughColorTagSelect.value) {
+    populateRoughColorDescriptions(roughColorTagSelect.value, roughColorDescSelect ? roughColorDescSelect.getAttribute('data-current-val') : '');
+} else {
+    populateRoughColorDescriptions('', roughColorDescSelect ? roughColorDescSelect.getAttribute('data-current-val') : '');
+}
 </script>
 
 <?php require_once __DIR__ . '/../../includes/footer.php'; ?>

@@ -27,7 +27,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && isset($_POST['action']) && 
     exit;
 }
 
-$bankAccounts = $pdo->query("SELECT id, account_name, current_balance FROM bank_accounts WHERE status = 'active'")->fetchAll();
+$bankAccounts = $pdo->query("SELECT id, account_name, current_balance, currency FROM bank_accounts WHERE status = 'active'")->fetchAll();
 
 $stmt = $pdo->query("SELECT t.*, k.kapan_code, k.kapan_name, p.packet_no
                      FROM tops_records t
@@ -53,20 +53,20 @@ $roughStockCount = (int)$pdo->query("SELECT COUNT(*) FROM rough_purchases WHERE 
 
 <!-- Master Inventory Segmented Tab Bar -->
 <?= render_segmented_tabs([
-    ['url' => BASE_URL . '/modules/polish_stock/index.php', 'label' => 'Polish Stock (હાજર સ્ટોક)', 'icon' => 'gem', 'count' => $polishStockCount],
-    ['url' => BASE_URL . '/modules/polish_stock/gia.php', 'label' => 'GIA સર્ટિફિકેશન (Lab Tracker)', 'icon' => 'award'],
-    ['url' => BASE_URL . '/modules/rough_purchase/index.php?status=in_stock', 'label' => 'Rough In-Stock (રફ હાજર)', 'icon' => 'shapes', 'count' => $roughStockCount],
-    ['url' => BASE_URL . '/modules/tops/index.php', 'label' => 'Tops (Scrap રદિયો)', 'icon' => 'recycle', 'count' => $topsCount, 'active' => true],
+    ['url' => BASE_URL . '/modules/polish_stock/index.php', 'label' => 'પોલિશ સ્ટોક', 'icon' => 'gem', 'count' => $polishStockCount],
+    ['url' => BASE_URL . '/modules/polish_stock/gia.php', 'label' => 'GIA સર્ટિફિકેશન', 'icon' => 'award'],
+    ['url' => BASE_URL . '/modules/rough_purchase/index.php?status=in_stock', 'label' => 'રફ હાજર સ્ટોક', 'icon' => 'shapes', 'count' => $roughStockCount],
+    ['url' => BASE_URL . '/modules/tops/index.php', 'label' => 'ટોપ્સ / રદિયો', 'icon' => 'recycle', 'count' => $topsCount, 'active' => true],
     ['url' => BASE_URL . '/modules/admin/upload_stock.php', 'label' => 'Excel અપલોડ', 'icon' => 'file-arrow-up'],
 ]) ?>
 
 <!-- Standardized Enterprise Page Header -->
 <?= render_page_header(
-    'Tops (Scrap / રદિયો) સ્ટોક રજિસ્ટર',
+    'ટોપ્સ (રદિયો) સ્ટોક રજિસ્ટર',
     '',
     'recycle',
-    '<a href="' . BASE_URL . '/modules/tops/create.php" class="btn btn-primary px-3 shadow-sm">' . svg_icon('plus', 'me-1') . 'નવો Tops રેકોર્ડ ઉમેરો (New Tops)</a>',
-    'gold'
+    '<a href="' . BASE_URL . '/modules/tops/create.php" class="btn btn-primary px-3 shadow-sm">' . svg_icon('plus', 'me-1') . 'નવો Tops ઉમેરો</a>',
+    'amber'
 ) ?>
 
 <!-- Donezo Metric Stat Cards -->
@@ -92,7 +92,7 @@ $roughStockCount = (int)$pdo->query("SELECT COUNT(*) FROM rough_purchases WHERE 
                         <th>Kapan / પેકેટ સંદર્ભ</th>
                         <th>સ્ત્રોત (Source)</th>
                         <th>નંગ (Pcs)</th>
-                        <th>વજન (Weight Carats)</th>
+                        <th>વજન (Wt Carats)</th>
                         <th>ભાવ / Ct (Rate)</th>
                         <th>કુલ વેલ્યુ (Value INR)</th>
                         <th>સ્થિતિ</th>
@@ -155,7 +155,7 @@ $roughStockCount = (int)$pdo->query("SELECT COUNT(*) FROM rough_purchases WHERE 
                                                                 <div>અંદાજિત વેલ્યુ: <strong class="text-success"><?= format_inr($t['total_value']) ?></strong></div>
                                                             </div>
                                                             <div class="mb-3">
-                                                                <label class="form-label small fw-bold text-muted">વેચાણ રકમ (Sale Amount INR) *</label>
+                                                                <label class="form-label small fw-bold text-muted">વેચાણ રકમ (Sale Amt INR) *</label>
                                                                 <input type="number" step="0.01" name="sale_amount" class="form-control fw-bold text-success" value="<?= (float)$t['total_value'] ?>" required>
                                                             </div>
                                                             <div class="mb-3">
@@ -163,7 +163,8 @@ $roughStockCount = (int)$pdo->query("SELECT COUNT(*) FROM rough_purchases WHERE 
                                                                 <select name="bank_account_id" class="form-select">
                                                                     <option value="">રોકડા મળ્યા / ખાતામાં જમા નથી કરવું</option>
                                                                     <?php foreach ($bankAccounts as $acc): ?>
-                                                                        <option value="<?= $acc['id'] ?>"><?= e($acc['account_name']) ?> (Bal: <?= format_inr($acc['current_balance']) ?>)</option>
+                                                                        <?php $accCurr = $acc['currency'] ?? 'INR'; ?>
+                                                                        <option value="<?= $acc['id'] ?>"><?= e($acc['account_name']) ?> (<?= $accCurr ?> - Bal: <?= ($accCurr === 'USD' ? '$ ' . number_format((float)$acc['current_balance'], 2) : format_inr($acc['current_balance'])) ?>)</option>
                                                                     <?php endforeach; ?>
                                                                 </select>
                                                             </div>

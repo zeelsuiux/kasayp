@@ -22,25 +22,171 @@ $id = (int)($_GET['id'] ?? $_POST['id'] ?? 0);
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['action'] === 'update_packet_weights') {
     validate_csrf();
     $weights = $_POST['packet_weights'] ?? [];
-    if (!is_array($weights) || empty($weights)) {
-        set_flash('error', 'કોઈ વજન વિગત મળી નથી.');
+    $returnDates = $_POST['packet_return_dates'] ?? [];
+
+    if ((!is_array($weights) || empty($weights)) && (!is_array($returnDates) || empty($returnDates))) {
+        set_flash('error', 'કોઈ વજન અથવા વિગત મળી નથી.');
     } else {
         try {
             $pdo->beginTransaction();
             $updPktStmt = $pdo->prepare("UPDATE packets SET weight = ?, current_weight = ? WHERE id = ? AND kapan_id = ?");
             $updatedCount = 0;
 
-            foreach ($weights as $pktId => $rawWeight) {
-                $pktId = (int)$pktId;
-                $wt = round((float)$rawWeight, 3);
-                if ($pktId > 0 && $wt > 0) {
-                    $updPktStmt->execute([$wt, $wt, $pktId, $id]);
-                    $updatedCount++;
+            if (is_array($weights)) {
+                foreach ($weights as $pktId => $rawWeight) {
+                    $pktId = (int)$pktId;
+                    $wt = round((float)$rawWeight, 3);
+                    if ($pktId > 0 && $wt > 0) {
+                        $updPktStmt->execute([$wt, $wt, $pktId, $id]);
+                        $updatedCount++;
+                    }
+                }
+            }
+
+            if (is_array($returnDates) && !empty($returnDates)) {
+                $updateHistory = $pdo->prepare("
+                    UPDATE diamond_stage_history
+                    SET return_date = ?
+                    WHERE id = (
+                        SELECT id FROM diamond_stage_history
+                        WHERE packet_id = ? AND stage_code = ?
+                        ORDER BY id DESC LIMIT 1
+                    )
+                ");
+                foreach ($returnDates as $pktId => $rawReturnDate) {
+                    $pktId = (int)$pktId;
+                    $rawReturnDate = trim((string)$rawReturnDate);
+                    $returnDate = preg_match('/^\d{4}-\d{2}-\d{2}$/', $rawReturnDate) ? $rawReturnDate : null;
+                    if ($pktId > 0 && $returnDate !== null) {
+                        $stStmt = $pdo->prepare("SELECT current_stage FROM packets WHERE id = ? AND kapan_id = ?");
+                        $stStmt->execute([$pktId, $id]);
+                        $curSt = (string)$stStmt->fetchColumn();
+                        if ($curSt !== '') {
+                            $updateHistory->execute([$returnDate, $pktId, $curSt]);
+                            $updatedCount++;
+                        }
+                    }
+                }
+            }
+
+            $splitParts = $_POST['split_weights'] ?? [];
+            if (is_array($splitParts)) {
+                $packetLookupStmt = $pdo->prepare("
+                    SELECT p.*
+                    FROM packets p
+                    WHERE p.id = ? AND p.kapan_id = ? AND LOWER(p.current_stage) = 'sarin'
+                    LIMIT 1
+                ");
+                $insertChildStmt = $pdo->prepare("
+                    INSERT INTO packets (
+                        kapan_id, packet_no, barcode, pcs, weight, original_weight, current_weight,
+                        current_stage, current_location, assigned_party_id, assigned_factory_type,
+                        diamond_status, diamond_no, parent_diamond_id, parent_diamond_no,
+                        rough_purchase_id, rough_number, assort_task_id, assort_part_id,
+                        assort_number, kapan_number, split_depth, status, created_at
+                    ) VALUES (
+                        ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, 'available', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'in_process', NOW()
+                    )
+                ");
+
+                foreach ($splitParts as $parentId => $rawChildWeights) {
+                    $parentId = (int)$parentId;
+                    if ($parentId <= 0 || !is_array($rawChildWeights)) continue;
+
+                    $packetLookupStmt->execute([$parentId, $id]);
+                    $parent = $packetLookupStmt->fetch(PDO::FETCH_ASSOC);
+                    if (!$parent) continue;
+
+                    $validChildWeights = [];
+                    foreach ($rawChildWeights as $rawChildWeight) {
+                        $childWeight = round((float)$rawChildWeight, 3);
+                        if ($childWeight > 0) $validChildWeights[] = $childWeight;
+                    }
+                    if ($validChildWeights === []) continue;
+
+                    $parentNo = trim((string)($parent['diamond_no'] ?: ($parent['packet_no'] ?: ('#' . $parentId))));
+                    $parentWeight = (float)($parent['current_weight'] ?? $parent['weight'] ?? 0);
+                    $childWeightTotal = array_sum($validChildWeights);
+                    if ($parentWeight > 0 && $childWeightTotal > $parentWeight + 0.001) {
+                        throw new \InvalidArgumentException("{$parentNo} ના split ભાગોનું કુલ વજન મૂળ {$parentWeight} ct વજન કરતાં વધી શકશે નહીં.");
+                    }
+
+                    $childNoStmt = $pdo->prepare("
+                        SELECT diamond_no
+                        FROM packets
+                        WHERE parent_diamond_id = ?
+                        ORDER BY id ASC
+                    ");
+                    $childNoStmt->execute([$parentId]);
+                    $usedSuffixes = [];
+                    foreach ($childNoStmt->fetchAll(PDO::FETCH_COLUMN) as $existingChildNo) {
+                        $prefix = $parentNo . '.';
+                        if (str_starts_with((string)$existingChildNo, $prefix)) {
+                            $usedSuffixes[strtoupper(substr((string)$existingChildNo, strlen($prefix)))] = true;
+                        }
+                    }
+
+                    $createdNames = [];
+                    $nextIndex = 2;
+                    $makeSuffix = static function (int $index): string {
+                        $number = $index - 1;
+                        $result = '';
+                        while ($number >= 0) {
+                            $result = chr(65 + ($number % 26)) . $result;
+                            $number = intdiv($number, 26) - 1;
+                        }
+                        return $result;
+                    };
+
+                    foreach ($validChildWeights as $childWeight) {
+                        do {
+                            $suffix = $makeSuffix($nextIndex++);
+                        } while (isset($usedSuffixes[$suffix]));
+                        $usedSuffixes[$suffix] = true;
+
+                        $childNo = $parentNo . '.' . $suffix;
+                        $barcode = generate_next_code('BAR', 'packets', 'barcode');
+                        $insertChildStmt->execute([
+                            $id,
+                            $childNo,
+                            $barcode,
+                            $childWeight,
+                            $childWeight,
+                            $childWeight,
+                            (string)$parent['current_stage'],
+                            (string)($parent['current_location'] ?: 'Surat'),
+                            (int)($parent['assigned_party_id'] ?? 0) ?: null,
+                            (string)($parent['assigned_factory_type'] ?? '') ?: null,
+                            $childNo,
+                            $parentId,
+                            $parentNo,
+                            (int)($parent['rough_purchase_id'] ?? 0) ?: null,
+                            (string)($parent['rough_number'] ?? '') ?: null,
+                            (int)($parent['assort_task_id'] ?? 0) ?: null,
+                            (int)($parent['assort_part_id'] ?? 0) ?: null,
+                            (string)($parent['assort_number'] ?? '') ?: null,
+                            (string)($parent['kapan_number'] ?? '') ?: null,
+                            (int)($parent['split_depth'] ?? 0) + 1
+                        ]);
+                        $createdNames[] = $childNo;
+                    }
+
+                    $pdo->prepare("
+                        UPDATE packets
+                        SET diamond_status = 'split',
+                            pcs = 0,
+                            weight = 0.000,
+                            original_weight = 0.000,
+                            current_weight = 0.000
+                        WHERE id = ?
+                    ")
+                        ->execute([$parentId]);
+                    log_activity('Diamond Parts Split', 'Process', $parentId, "{$parentNo} split into " . implode(', ', $createdNames));
                 }
             }
 
             // Recalculate Kapan totals from active production packets
-            $totStmt = $pdo->prepare("SELECT COUNT(*) as pcs, COALESCE(SUM(weight), 0) as tot_wt 
+            $totStmt = $pdo->prepare("SELECT COALESCE(SUM(pcs), 0) as pcs, COALESCE(SUM(weight), 0) as tot_wt
                                       FROM packets 
                                       WHERE kapan_id = ? 
                                         AND COALESCE(is_reassorted, 0) = 0 
@@ -63,11 +209,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
             $yieldPct = $newTotWt > 0 ? round(($polWt / $newTotWt) * 100, 2) : 0;
 
             $updKapanStmt = $pdo->prepare("UPDATE kapans SET 
+                total_pcs = ?,
                 total_weight = ?, 
                 cost_per_carat = ?,
                 yield_percentage = ?
                 WHERE id = ?");
-            $updKapanStmt->execute([$newTotWt, $costPerCarat, $yieldPct, $id]);
+            $updKapanStmt->execute([(int)($totData['pcs'] ?? 0), $newTotWt, $costPerCarat, $yieldPct, $id]);
 
             $pdo->commit();
             set_flash('success', "સફળતા! {$updatedCount} પેકેટ્સના વજન સફળતાપૂર્વક સાચવવામાં આવ્યા. કાપનનું કુલ વજન હવે " . format_carat($newTotWt) . " છે.");
@@ -82,12 +229,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
     if (!empty($_GET['stage'])) {
         $redirectUrl .= '&stage=' . urlencode($_GET['stage']);
     }
+    if (($_GET['fullscreen'] ?? '') === '1') {
+        $redirectUrl .= '&fullscreen=1';
+    }
     header('Location: ' . $redirectUrl);
     exit;
 }
-
-$pageTitle = 'Kapan વિગત અને Packets (Kapan Details)';
-require_once __DIR__ . '/../../includes/header.php';
 
 $stmt = $pdo->prepare("SELECT k.*, rp.purchase_no, p.party_name
                        FROM kapans k
@@ -103,12 +250,44 @@ if (!$kapan) {
     exit;
 }
 
+$pageTitle = 'Kapan વિગત અને Packets (Kapan Details)';
+require_once __DIR__ . '/../../includes/header.php';
+
 // Fetch mapped rough packets from kapan_rough_mapping
 $mappedRoughPackets = get_kapan_rough_mapping($id);
 
 $stageFilter = trim($_GET['stage'] ?? '');
 
-$pktSql = "SELECT p.*, pt.party_name as vendor_name
+$pktSql = "SELECT p.*, pt.party_name as vendor_name,
+                  (
+                      SELECT dsh.return_date
+                      FROM diamond_stage_history dsh
+                      WHERE dsh.packet_id = p.id
+                        AND dsh.stage_code = p.current_stage
+                        AND dsh.return_date IS NOT NULL
+                        AND dsh.return_date != ''
+                      ORDER BY dsh.id DESC
+                      LIMIT 1
+                  ) AS current_return_date,
+                  (
+                      SELECT dsh.party_id
+                      FROM diamond_stage_history dsh
+                      WHERE dsh.packet_id = p.id
+                        AND dsh.stage_code IN ('factory', 'outsource_factory', 'mfg', 'mfg_polish', 'polishing', 'faceting')
+                        AND dsh.party_id IS NOT NULL AND dsh.party_id > 0
+                      ORDER BY dsh.id DESC
+                      LIMIT 1
+                  ) AS previous_factory_id,
+                  (
+                      SELECT COALESCE(pt_f.party_name, dsh_f.party_name)
+                      FROM diamond_stage_history dsh_f
+                      LEFT JOIN parties pt_f ON dsh_f.party_id = pt_f.id
+                      WHERE dsh_f.packet_id = p.id
+                        AND dsh_f.stage_code IN ('factory', 'outsource_factory', 'mfg', 'mfg_polish', 'polishing', 'faceting')
+                        AND dsh_f.party_id IS NOT NULL AND dsh_f.party_id > 0
+                      ORDER BY dsh_f.id DESC
+                      LIMIT 1
+                  ) AS previous_factory_name
            FROM packets p
            LEFT JOIN parties pt ON p.assigned_party_id = pt.id
            WHERE p.kapan_id = ?
@@ -332,7 +511,7 @@ $roughRefDisplay = !empty($kapan['rough_numbers'])
                         <th class="text-end">કુલ વજન (Ct)</th>
                         <th>સ્થળ (Location)</th>
                         <th>સ્થિતિ (Status)</th>
-                        <th class="text-end">એક્શન</th>
+                        <th class="text-end" data-col="action">એક્શન</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -408,7 +587,7 @@ $roughRefDisplay = !empty($kapan['rough_numbers'])
             <table class="table table-diamond mb-0 align-middle">
                 <thead>
                     <tr>
-                        <th style="width: 25%;">Rough Number (રફ પેકેટ નં)</th>
+                        <th style="width: 25%;">Rough No. (રફ પેકેટ નં)</th>
                         <th style="width: 20%;">સ્ત્રોત પ્રકાર (Type)</th>
                         <th style="width: 15%;" class="text-center">ફાળવેલ નંગ (Pcs)</th>
                         <th style="width: 15%;" class="text-end">ફાળવેલ વજન (Carats)</th>
@@ -495,8 +674,8 @@ $roughRefDisplay = !empty($kapan['rough_numbers'])
     </div>
 </div>
 
-<!-- Packets Table with Batch Weight Editing -->
-<div class="erp-form-card mb-4 shadow-sm border">
+<!-- Packets Table with Batch Weight Editing & Mass Selection -->
+<div class="erp-form-card mb-4 shadow-sm border" data-erp-fullscreen-panel id="kapanPacketsTableContainer">
     <div class="erp-card-header py-2.5 px-3 d-flex flex-wrap justify-content-between align-items-center gap-2 bg-white">
         <div class="d-flex align-items-center gap-2">
             <span class="header-icon icon-gold"><?= svg_icon('barcode') ?></span>
@@ -511,24 +690,57 @@ $roughRefDisplay = !empty($kapan['rough_numbers'])
             <span class="badge bg-light text-dark font-mono border px-2.5 py-1.5 small">
                 કુલ વજન: <strong id="header_live_weight" class="text-primary"><?= format_carat($currentDisplayedWeight) ?></strong>
             </span>
+            <button type="button" class="btn btn-sm btn-outline-secondary px-2" onclick="toggleErpFullscreenPanel(this, event)" aria-label="Full screen" title="Full screen" aria-pressed="false">
+                <span data-fullscreen-enter><?= svg_icon('expand', '', 16) ?></span>
+                <span data-fullscreen-exit class="d-none"><?= svg_icon('compress', '', 16) ?></span>
+            </button>
             <span id="all_saved_badge" class="badge bg-success-subtle text-success border px-2.5 py-1.5 small">
                 <?= svg_icon('check', 'me-1 text-success') ?>બધા વજન સાચવેલ છે
             </span>
-            <button type="submit" form="kapanWeightsForm" class="btn btn-sm btn-success px-3 shadow-sm fw-bold d-none align-items-center gap-1.5" id="headerSaveWeightsBtn">
+            <button type="submit" form="kapanWeightsForm" class="btn btn-sm btn-success px-3 shadow-sm fw-bold d-inline-flex align-items-center gap-1.5" id="headerSaveWeightsBtn">
                 <?= svg_icon('check', 'me-1') ?>બધા વજન સાચવો (Save All)
             </button>
         </div>
     </div>
+
+    <!-- Mass Selection & Range Selection Toolbar (Consistent with Job Work Stock) -->
+    <div class="border-top bg-light px-3 py-2 d-flex flex-wrap justify-content-between align-items-center gap-2">
+        <label class="d-inline-flex align-items-center gap-2 small fw-semibold text-dark mb-0 cursor-pointer user-select-none">
+            <input type="checkbox" class="form-check-input mt-0 kapan-select-all"
+                   onchange="toggleKapanSelectAll(this, 'kapanPacketsTableContainer')">
+            <span>બધા સિલેક્ટ કરો (<?= count($packets) ?>)</span>
+        </label>
+        <div class="d-inline-flex align-items-center gap-2">
+            <div class="d-inline-flex align-items-center gap-1.5">
+                <span class="small text-muted fw-semibold">રેન્જ:</span>
+                <input type="text" class="form-control form-control-sm font-mono" style="width: 120px; height: 28px; font-size: 0.76rem;"
+                       placeholder="1-10, 12"
+                       title="રેન્જ દાખલ કરો, દા.ત. 1-10 અથવા 1,3,5"
+                       onkeydown="if(event.key==='Enter'){event.preventDefault(); applyKapanRangeSelect(this, 'kapanPacketsTableContainer');}">
+                <button type="button" class="btn btn-sm btn-outline-primary rounded-pill py-0 px-2.5" style="height: 28px; font-size: 0.74rem;"
+                        onclick="applyKapanRangeSelect(this.previousElementSibling, 'kapanPacketsTableContainer')">ટિક કરો</button>
+            </div>
+            <button type="button" class="btn btn-sm btn-outline-secondary rounded-pill py-0 px-2" style="height: 28px; font-size: 0.74rem;"
+                    onclick="clearBulkSelection()" title="સિલેક્શન ક્લિયર કરો">ક્લિયર</button>
+        </div>
+    </div>
+
     <div class="erp-card-body p-0">
-        <form method="POST" id="kapanWeightsForm" action="<?= BASE_URL ?>/modules/kapan/view.php?id=<?= $id ?><?= !empty($stageFilter) ? '&stage=' . urlencode($stageFilter) : '' ?>">
+        <form method="POST" id="kapanWeightsForm" onsubmit="return validateKapanSplitWeights(event);" action="<?= BASE_URL ?>/modules/kapan/view.php?id=<?= $id ?><?= !empty($stageFilter) ? '&stage=' . urlencode($stageFilter) : '' ?><?= (($_GET['fullscreen'] ?? '') === '1') ? '&fullscreen=1' : '' ?>">
             <input type="hidden" name="csrf_token" value="<?= get_csrf_token() ?>">
             <input type="hidden" name="action" value="update_packet_weights">
             <input type="hidden" name="id" value="<?= $id ?>">
 
-            <div class="table-responsive table-scroll-container" style="max-height: 420px; overflow-y: auto; overflow-x: auto; scrollbar-width: thin;">
+            <div class="table-responsive table-scroll-container" style="max-height: 480px; overflow-y: auto; overflow-x: auto; scrollbar-width: thin;">
                 <table class="table table-diamond mb-0 align-middle">
                     <thead style="position: sticky; top: 0; z-index: 5; background: #f8fafc; box-shadow: 0 1px 3px rgba(0,0,0,0.06);">
                         <tr>
+                            <th class="ps-3" style="width: 38px;">
+                                <input type="checkbox" class="form-check-input mt-0 kapan-select-all"
+                                       title="બધા પસંદ કરો"
+                                       onchange="toggleKapanSelectAll(this, 'kapanPacketsTableContainer')">
+                            </th>
+                            <th style="width: 50px;">Sr No.</th>
                             <th>ડાયમંડ નંબર (Diamond No)</th>
                             <th>Assort / Rough</th>
                             <th>બારકોડ</th>
@@ -543,27 +755,55 @@ $roughRefDisplay = !empty($kapan['rough_numbers'])
                             <th>જગ્યા (Location)</th>
                             <th>વેન્ડર / પાર્ટી</th>
                             <th>Polish વજન</th>
-                            <th class="text-end">એક્શન</th>
+                            <th class="text-center" data-col="action" style="width: 110px; min-width: 110px;">એક્શન</th>
                         </tr>
                     </thead>
                     <tbody>
                         <?php if (empty($packets)): ?>
-                            <tr><td colspan="10" class="text-center py-4 text-muted">કોઈ ડાયમંડ રેકોર્ડ મળ્યો નથી.</td></tr>
+                            <tr><td colspan="12" class="text-center py-4 text-muted">કોઈ ડાયમંડ રેકોર્ડ મળ્યો નથી.</td></tr>
                         <?php else: ?>
-                            <?php foreach ($packets as $pkt): 
+                            <?php foreach ($packets as $pIdx => $pkt): 
                                 $dNo = !empty($pkt['diamond_no']) ? $pkt['diamond_no'] : $pkt['packet_no'];
                                 $pktWt = (float)($pkt['weight'] ?? 0);
+                                $isSarinPacket = strtolower(trim((string)$pkt['current_stage'])) === 'sarin';
+                                $isSplitChild = (int)($pkt['parent_diamond_id'] ?? 0) > 0;
                             ?>
                                 <tr>
+                                    <td class="ps-3" data-label="પસંદ">
+                                        <input type="checkbox" class="form-check-input pkt-bulk-cb"
+                                               data-id="<?= (int)$pkt['id'] ?>"
+                                               data-row-idx="<?= $pIdx + 1 ?>"
+                                               data-packet-no="<?= e($dNo) ?>"
+                                               data-barcode="<?= e($pkt['barcode'] ?? '') ?>"
+                                               data-weight="<?= number_format($pktWt, 3, '.', '') ?>"
+                                               data-stage="<?= e($pkt['current_stage']) ?>"
+                                               data-location="<?= e($pkt['current_location'] ?: 'Surat') ?>"
+                                               data-party-id="<?= (int)($pkt['assigned_party_id'] ?? 0) ?>"
+                                               data-return-date="<?= e($pkt['current_return_date'] ?? '') ?>"
+                                               data-polish-weight="<?= number_format((float)($pkt['polish_weight'] ?? 0), 3, '.', '') ?>"
+                                               onchange="syncKapanMasterCheckbox('kapanPacketsTableContainer')">
+                                    </td>
+                                    <td class="text-muted font-mono small"><?= $pIdx + 1 ?></td>
                                     <td>
                                         <div class="d-flex align-items-center gap-1.5">
-                                            <strong class="font-mono fs-6 text-dark"><?= e($dNo) ?></strong>
+                                            <a href="javascript:void(0)" onclick="openDiamondHistoryModal(<?= (int)$pkt['id'] ?>)" class="text-dark text-decoration-none font-mono fs-6 fw-bold" title="ડાયમંડ જર્ની અને હિસ્ટ્રી જુઓ">
+                                                <?= e($dNo) ?>
+                                            </a>
                                             <?php if (!empty($pkt['parent_diamond_no'])): ?>
                                                 <span class="badge bg-secondary-subtle text-secondary border font-mono small" title="Parent: <?= e($pkt['parent_diamond_no']) ?>">
                                                     Sub (<?= e($pkt['parent_diamond_no']) ?>)
                                                 </span>
                                             <?php endif; ?>
                                         </div>
+                                        <?php if ((($stageFilter === 'sarin') || $isSarinPacket) && !$isSplitChild): ?>
+                                            <div class="kapan-split-list mt-2 d-flex flex-column gap-1" data-parent-id="<?= (int)$pkt['id'] ?>" data-parent-no="<?= e($dNo) ?>">
+                                            </div>
+                                            <button type="button"
+                                                    class="btn btn-sm btn-outline-primary rounded-pill px-2 mt-2"
+                                                    onclick="addKapanSplitPart(<?= (int)$pkt['id'] ?>, '<?= e($dNo) ?>')">
+                                                <?= svg_icon('code-fork', 'me-1') ?>Part ઉમેરો
+                                            </button>
+                                        <?php endif; ?>
                                     </td>
                                     <td>
                                         <span class="badge bg-light text-dark font-mono border">
@@ -583,12 +823,20 @@ $roughRefDisplay = !empty($kapan['rough_numbers'])
                                                    name="packet_weights[<?= $pkt['id'] ?>]" 
                                                    value="<?= $pktWt > 0 ? number_format($pktWt, 3, '.', '') : '' ?>" 
                                                    data-original="<?= $pktWt > 0 ? number_format($pktWt, 3, '.', '') : '' ?>"
+                                                   data-stage="<?= e(strtolower((string)$pkt['current_stage'])) ?>"
                                                    placeholder="0.000"
                                                    class="form-control form-control-sm font-mono text-end fw-bold pkt-weight-input border-primary-subtle" 
                                                    style="background-color: <?= $pktWt > 0 ? '#ffffff' : '#fffdf5' ?>; transition: all 0.15s ease;"
                                                    title="વજન ટાઈપ કરો (Enter દબાવી નીચેના બોક્સમાં જઈ શકો છો)">
                                             <span class="input-group-text small px-1.5 bg-light text-muted font-mono" style="font-size: 0.72rem;">ct</span>
                                         </div>
+                                        <?php if ((($stageFilter === 'sarin') || $isSarinPacket) && !$isSplitChild): ?>
+                                            <button type="button"
+                                                    class="btn btn-sm btn-primary-subtle border border-primary-subtle rounded-pill px-2 mt-2 w-100"
+                                                    onclick="addKapanSplitPart(<?= (int)$pkt['id'] ?>, <?= htmlspecialchars(json_encode($dNo), ENT_QUOTES, 'UTF-8') ?>)">
+                                                <?= svg_icon('code-fork', 'me-1') ?>Split Part ઉમેરો
+                                            </button>
+                                        <?php endif; ?>
                                     </td>
                                     <td>
                                         <?php
@@ -655,10 +903,32 @@ $roughRefDisplay = !empty($kapan['rough_numbers'])
                                             <span class="text-muted font-mono">-</span>
                                         <?php endif; ?>
                                     </td>
-                                    <td class="text-end">
-                                        <a href="<?= BASE_URL ?>/modules/process/update_stage.php?id=<?= $pkt['id'] ?>" class="btn btn-sm btn-outline-primary" title="સ્ટેજ અપડેટ">
-                                            <?= svg_icon('arrow-right-arrow-left', 'me-1') ?>સ્ટેજ
-                                        </a>
+                                    <td class="text-center text-nowrap" data-col="action">
+                                        <div class="d-inline-flex align-items-center gap-1">
+                                            <button type="button" class="btn btn-sm rounded-pill btn-outline-primary py-1 px-2.5 d-inline-flex align-items-center gap-1 shadow-none"
+                                                    style="font-size: 0.74rem;"
+                                                    title="સ્ટેજ અને કારખાનું બદલો (Quick Stage)"
+                                                    onclick='openQuickStageModal(<?= json_encode([
+                                                        "id"                      => (int)$pkt["id"],
+                                                        "packet_no"               => $dNo,
+                                                        "diamond_no"              => (string)($pkt["diamond_no"] ?? ""),
+                                                        "barcode"                 => $pkt["barcode"] ?? "",
+                                                        "weight"                  => $pktWt,
+                                                        "stage"                   => $pkt["current_stage"],
+                                                        "location"                => $pkt["current_location"] ?: "Surat",
+                                                        "party_id"                => (int)($pkt["assigned_party_id"] ?? 0),
+                                                        "polish_weight"           => (float)($pkt["polish_weight"] ?? 0),
+                                                        "predicted_polish_weight" => (float)($pkt["predicted_polish_weight"] ?? 0),
+                                                        "previous_factory_id"     => (int)($pkt["previous_factory_id"] ?? 0),
+                                                        "previous_factory_name"   => (string)($pkt["previous_factory_name"] ?? "")
+                                                    ], JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) ?>)'>
+                                                <?= svg_icon('arrows-split-up-and-left', '', 12) ?>
+                                                <span>સ્ટેજ</span>
+                                            </button>
+                                            <a href="<?= BASE_URL ?>/modules/process/update_stage.php?id=<?= $pkt['id'] ?>" class="btn btn-sm btn-outline-secondary rounded-pill d-inline-flex align-items-center justify-content-center" title="સંપૂર્ણ પેજ (Full Page Update)" style="width: 28px; height: 28px; padding: 0;">
+                                                <?= svg_icon('arrow-right-arrow-left', '', 11) ?>
+                                            </a>
+                                        </div>
                                     </td>
                                 </tr>
                             <?php endforeach; ?>
@@ -667,7 +937,10 @@ $roughRefDisplay = !empty($kapan['rough_numbers'])
                     <?php if (!empty($packets)): ?>
                     <tfoot style="position: sticky; bottom: 0; z-index: 5; background: #f8fafc; box-shadow: 0 -2px 5px rgba(0,0,0,0.06);">
                         <tr class="table-light border-top border-2">
-                            <th colspan="3" class="text-end fw-bold">કુલ પેકેટ્સ: <?= count($packets) ?> Pcs</th>
+                            <th colspan="5" class="text-start fw-bold">
+                                કુલ પેકેટ્સ: <?= count($packets) ?> Pcs
+                                <span class="small text-muted ms-2">(મૂળ Kapan: <strong class="font-mono"><?= format_carat($kapan['total_weight']) ?></strong> ct)</span>
+                            </th>
                             <th class="bg-primary-subtle">
                                 <div class="d-flex flex-column align-items-end">
                                     <span class="text-muted small" style="font-size: 0.7rem;">નવું કુલ વજન:</span>
@@ -675,15 +948,23 @@ $roughRefDisplay = !empty($kapan['rough_numbers'])
                                     <span id="footer_diff_weight" class="badge bg-light text-muted font-mono border" style="font-size: 0.68rem;">Diff: 0.000 ct</span>
                                 </div>
                             </th>
-                            <th colspan="5">
-                                <span class="small text-muted">
-                                    (મૂળ Kapan વજન: <strong class="font-mono"><?= format_carat($kapan['total_weight']) ?></strong>)
-                                </span>
-                            </th>
-                            <th class="text-end">
-                                <button type="submit" form="kapanWeightsForm" class="btn btn-sm btn-success px-3 shadow-sm fw-bold d-none" id="footerSaveWeightsBtn">
-                                    <?= svg_icon('check', 'me-1') ?>બધા વજન સાચવો
-                                </button>
+                            <th colspan="6" class="text-end">
+                                <div class="d-flex justify-content-end align-items-center gap-2 flex-nowrap">
+                                    <div class="input-group input-group-sm" style="width: 145px; flex-shrink: 0;">
+                                        <input type="number" id="bulkPacketWeight" step="0.001" min="0.001" class="form-control font-mono fw-bold" placeholder="All Pcs Wt">
+                                        <span class="input-group-text font-mono" style="font-size: 0.72rem;">ct</span>
+                                    </div>
+                                    <button type="button" class="btn btn-sm btn-outline-primary px-2.5 py-1 text-nowrap" id="applyBulkWeightBtn" onclick="applyBulkPacketWeight(false)" title="બધા પેકેટ્સમાં આ વજન લાગુ કરો (જો હીરા સિલેક્ટ કરેલ હોય તો માત્ર સિલેક્ટેડમાં લાગુ થશે)">
+                                        All
+                                    </button>
+                                    <button type="button" class="btn btn-sm btn-outline-secondary px-2.5 py-1 text-nowrap" id="fillBlankWeightBtn" onclick="applyBulkPacketWeight(true)" title="ખાલી વજન વાળા પેકેટ્સમાં લાગુ કરો">
+                                        Blank
+                                    </button>
+                                    <button type="submit" form="kapanWeightsForm" class="btn btn-sm btn-success px-3 py-1 fw-bold shadow-sm d-inline-flex align-items-center gap-1.5 text-nowrap" id="footerSaveWeightsBtn">
+                                        <?= svg_icon('check', '', 14) ?>
+                                        <span>સાચવો</span>
+                                    </button>
+                                </div>
                             </th>
                         </tr>
                     </tfoot>
@@ -808,6 +1089,108 @@ $roughRefDisplay = !empty($kapan['rough_numbers'])
 <?php endif; ?>
 
 <script>
+window.validateKapanSplitWeights = function(event) {
+    const splitLists = document.querySelectorAll('.kapan-split-list');
+    for (const list of splitLists) {
+        const parentId = list.getAttribute('data-parent-id');
+        const parentNo = list.getAttribute('data-parent-no') || ('#' + parentId);
+        const parentInput = document.querySelector('input[name="packet_weights[' + parentId + ']"]');
+        const parentWeight = parseFloat(parentInput?.value || '0') || 0;
+        const inputs = list.closest('td')?.querySelectorAll('.kapan-split-row input[type="number"]') || [];
+        let splitTotal = 0;
+        for (const input of inputs) {
+            const weight = parseFloat(input.value || '0') || 0;
+            if (weight > 0 && parentWeight > 0 && weight > parentWeight + 0.001) {
+                alert(parentNo + ' no individual part weight main diamond weight (' + parentWeight.toFixed(3) + ' ct) thi વધારે નથી.');
+                input.focus();
+                return false;
+            }
+            splitTotal += weight;
+        }
+        if (splitTotal > 0 && parentWeight > 0 && splitTotal > parentWeight + 0.001) {
+            alert(parentNo + ' na split ભાગોનું કુલ વજન main diamond weight (' + parentWeight.toFixed(3) + ' ct) thi વધારે નથી.');
+            return false;
+        }
+    }
+    return true;
+};
+
+function toExcelLetter(index) {
+    let number = index - 1;
+    let result = '';
+    while (number >= 0) {
+        result = String.fromCharCode(65 + (number % 26)) + result;
+        number = Math.floor(number / 26) - 1;
+    }
+    return result;
+}
+
+window.addKapanSplitPart = function(parentId, parentNo) {
+    const list = document.querySelector('.kapan-split-list[data-parent-id="' + parentId + '"]');
+    if (!list) return;
+
+    const count = list.querySelectorAll('.kapan-split-row').length;
+    const suffix = toExcelLetter(count + 2);
+    const row = document.createElement('div');
+    row.className = 'kapan-split-row d-flex align-items-center gap-1';
+    row.innerHTML =
+        '<span class="font-mono fw-bold text-primary small flex-shrink-0" style="min-width:58px">' +
+        parentNo.replace(/</g, '&lt;').replace(/>/g, '&gt;') + '.' + suffix +
+        '</span>' +
+        '<div class="input-group input-group-sm flex-grow-1" style="max-width:125px">' +
+        '<input type="number" name="split_weights[' + parentId + '][]" class="form-control font-mono fw-bold text-end" step="0.001" min="0.001" placeholder="0.000" oninput="updateKapanSplitTotals()">' +
+        '<span class="input-group-text font-mono small px-1">ct</span>' +
+        '</div>' +
+        '<button type="button" class="btn btn-sm btn-outline-danger border-0 px-1" onclick="this.closest(\'.kapan-split-row\').remove(); updateKapanSplitTotals();" title="Part કાઢી નાખો">&times;</button>';
+    list.appendChild(row);
+    updateKapanSplitTotals();
+};
+
+window.updateKapanSplitTotals = function() {
+    const stickyBar = document.getElementById('sticky_weight_save_bar');
+    const headerSaveBtn = document.getElementById('headerSaveWeightsBtn');
+    const footerSaveBtn = document.getElementById('footerSaveWeightsBtn');
+    const allSavedBadge = document.getElementById('all_saved_badge');
+    const headerWeight = document.getElementById('header_live_weight');
+    const footerWeight = document.getElementById('footer_live_weight');
+    const floatingWeight = document.getElementById('floating_live_weight');
+    const footerDiff = document.getElementById('footer_diff_weight');
+    const packetInputs = document.querySelectorAll('.pkt-weight-input');
+    const origTotal = Array.from(packetInputs).reduce((sum, input) => sum + (parseFloat(input.dataset.original) || 0), 0);
+    const splitInputs = document.querySelectorAll('.kapan-split-row input[type="number"]');
+    let packetTotal = Array.from(packetInputs).reduce((sum, input) => sum + (parseFloat(input.value) || 0), 0);
+    let splitTotal = 0;
+    let splitCount = 0;
+    splitInputs.forEach(function(input) {
+        const weight = parseFloat(input.value) || 0;
+        splitTotal += weight;
+        if (weight > 0) splitCount++;
+    });
+    const liveTotal = packetTotal + splitTotal;
+    const liveDiff = liveTotal - origTotal;
+    const formattedTotal = liveTotal.toFixed(3) + ' ct';
+    if (headerWeight) headerWeight.innerText = formattedTotal;
+    if (footerWeight) footerWeight.innerText = formattedTotal;
+    if (floatingWeight) floatingWeight.innerText = formattedTotal;
+    if (footerDiff) {
+        footerDiff.innerText = 'Diff: ' + (liveDiff >= 0 ? '+' : '') + liveDiff.toFixed(3) + ' ct';
+    }
+    if (splitInputs.length > 0) {
+        if (stickyBar) {
+            stickyBar.classList.remove('d-none');
+            stickyBar.classList.add('d-flex');
+        }
+        if (headerSaveBtn) headerSaveBtn.classList.remove('d-none');
+        if (footerSaveBtn) footerSaveBtn.classList.remove('d-none');
+        if (allSavedBadge) allSavedBadge.classList.add('d-none');
+    } else {
+        if (stickyBar) stickyBar.classList.add('d-none');
+        if (headerSaveBtn) headerSaveBtn.classList.add('d-none');
+        if (footerSaveBtn) footerSaveBtn.classList.add('d-none');
+        if (allSavedBadge) allSavedBadge.classList.remove('d-none');
+    }
+};
+
 document.addEventListener('DOMContentLoaded', function () {
     const inputs = Array.from(document.querySelectorAll('.pkt-weight-input'));
     if (!inputs.length) return;
@@ -821,6 +1204,42 @@ document.addEventListener('DOMContentLoaded', function () {
     const resetBtn = document.getElementById('resetWeightsBtn');
 
     const origTotal = inputs.reduce((sum, inp) => sum + (parseFloat(inp.dataset.original) || 0), 0);
+
+    window.applyBulkPacketWeight = function(fillBlankOnly) {
+        const bulkInput = document.getElementById('bulkPacketWeight');
+        const bulkWeight = parseFloat(bulkInput?.value || '0') || 0;
+        if (bulkWeight <= 0) {
+            if (bulkInput) {
+                bulkInput.classList.add('border-danger');
+                bulkInput.focus();
+            }
+            alert('બલ્ક Weight દાખલ કરો. 0 થી વધારે હોવું જોઈએ.');
+            return;
+        }
+
+        const selectedCbs = document.querySelectorAll('#kapanPacketsTableContainer .pkt-bulk-cb:checked');
+        const targetInputs = (selectedCbs.length > 0)
+            ? Array.from(selectedCbs).map(cb => {
+                const tr = cb.closest('tr');
+                return tr ? tr.querySelector('.pkt-weight-input') : null;
+            }).filter(Boolean)
+            : Array.from(inputs);
+
+        let changedCount = 0;
+        targetInputs.forEach(function(input) {
+            const currentWeight = parseFloat(input.value) || 0;
+            if (!fillBlankOnly || currentWeight <= 0) {
+                input.value = bulkWeight.toFixed(3);
+                changedCount++;
+            }
+        });
+
+        if (bulkInput) bulkInput.classList.remove('border-danger');
+        updateWeightTotals();
+        if (changedCount > 0 && targetInputs[0]) {
+            targetInputs[0].focus();
+        }
+    };
 
     function updateWeightTotals() {
         let currentTotal = 0;
@@ -875,7 +1294,10 @@ document.addEventListener('DOMContentLoaded', function () {
                 headerSaveBtn.classList.remove('d-none');
                 headerSaveBtn.classList.add('d-inline-flex');
             }
-            if (footerSaveBtn) footerSaveBtn.classList.remove('d-none');
+            if (footerSaveBtn) {
+                footerSaveBtn.classList.remove('d-none');
+                footerSaveBtn.classList.add('d-inline-flex');
+            }
             if (allSavedBadge) allSavedBadge.classList.add('d-none');
         } else {
             // Hide Save buttons and Floating Bar completely when no unsaved changes
@@ -884,10 +1306,13 @@ document.addEventListener('DOMContentLoaded', function () {
                 stickyBar.classList.add('d-none');
             }
             if (headerSaveBtn) {
-                headerSaveBtn.classList.remove('d-inline-flex');
-                headerSaveBtn.classList.add('d-none');
+                headerSaveBtn.classList.remove('d-none');
+                headerSaveBtn.classList.add('d-inline-flex');
             }
-            if (footerSaveBtn) footerSaveBtn.classList.add('d-none');
+            if (footerSaveBtn) {
+                footerSaveBtn.classList.remove('d-none');
+                footerSaveBtn.classList.add('d-inline-flex');
+            }
             if (allSavedBadge) allSavedBadge.classList.remove('d-none');
         }
     }
@@ -917,12 +1342,12 @@ document.addEventListener('DOMContentLoaded', function () {
 
     if (resetBtn) {
         resetBtn.addEventListener('click', function () {
-            if (confirm('શું તમે ખરેખર બધા કરેલા ફેરફારો રદ કરી મૂળ વજન રાખવા માંગો છો?')) {
+            erpConfirmAction('બધા edits cancel કરો?', () => {
                 inputs.forEach(inp => {
                     inp.value = inp.dataset.original;
                 });
                 updateWeightTotals();
-            }
+            }, {danger:false, confirmText:'Reset'});
         });
     }
 
@@ -930,5 +1355,22 @@ document.addEventListener('DOMContentLoaded', function () {
     updateWeightTotals();
 });
 </script>
+
+<?php if (($_GET['fullscreen'] ?? '') === '1'): ?>
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+    const panel = document.querySelector('[data-erp-fullscreen-panel]');
+    const button = panel && panel.querySelector('[onclick*="toggleErpFullscreenPanel"]');
+    if (button && window.toggleErpFullscreenPanel) {
+        window.toggleErpFullscreenPanel(button);
+    }
+});
+</script>
+<?php endif; ?>
+
+<!-- Quick Stage & Factory Transfer Modal -->
+<?php require_once __DIR__ . '/../process/_quick_stage_modal.php'; ?>
+<!-- Diamond History & Multi-Stage Journey Modal -->
+<?php require_once __DIR__ . '/../process/_diamond_history_modal.php'; ?>
 
 <?php require_once __DIR__ . '/../../includes/footer.php'; ?>

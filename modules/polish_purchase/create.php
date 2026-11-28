@@ -169,6 +169,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         try {
             $pdo->beginTransaction();
 
+            // Validate bank balance if upfront payment is entered
+            if ($bankAccId && $paidAmount > 0) {
+                $chk = check_bank_account_balance($bankAccId, $paidAmount);
+                if (!$chk['sufficient']) {
+                    throw new Exception($chk['message']);
+                }
+            }
+
             $stmt = $pdo->prepare("INSERT INTO polish_purchases (
                 purchase_no, purchase_date, payment_currency, party_id, broker_id, stock_type, gia_number, jangad_no,
                 shape, color, color_tag, clarity, clarity_tag, cut, polish, symmetry, fluorescence, key_symbols,
@@ -359,7 +367,7 @@ require_once __DIR__ . '/../../includes/header.php';
                         <!-- 2. Purchase Date* (By Default Today & editable) -->
                         <div class="col-md-6">
                             <label class="form-label small fw-bold text-dark">
-                                ૨. ખરીદી તારીખ (Purchase Date) * <span class="badge bg-light text-primary border font-mono">Default Today</span>
+                                ૨. ખરીદી તારીખ (Pur. Date) * <span class="badge bg-light text-primary border font-mono">Default Today</span>
                             </label>
                             <input type="date" name="purchase_date" id="purchase_date" class="form-control font-mono" value="<?= date('Y-m-d') ?>" required>
                             <div class="form-text text-muted" style="font-size: 0.72rem;">આજની તારીખ ડિફોલ્ટ સેટ છે, જરૂર મુજબ બદલી શકાય છે.</div>
@@ -368,7 +376,7 @@ require_once __DIR__ . '/../../includes/header.php';
                         <!-- 3. Packet Number (Input only) -->
                         <div class="col-md-6">
                             <label class="form-label small fw-bold text-dark">
-                                ૩. પેકેટ નંબર (Packet Number) <span class="badge bg-light text-muted border font-mono">Input Only</span>
+                                ૩. પેકેટ નંબર (Packet No.) <span class="badge bg-light text-muted border font-mono">Input Only</span>
                             </label>
                             <div class="input-group">
                                 <span class="input-group-text bg-white"><?= svg_icon('gem', 'text-primary') ?></span>
@@ -391,7 +399,7 @@ require_once __DIR__ . '/../../includes/header.php';
                         <!-- 5. Weight (Ct)* -->
                         <div class="col-md-3">
                             <label class="form-label small fw-bold text-primary">
-                                ૫. વજન (Weight Ct) *
+                                ૫. વજન (Wt Ct) *
                             </label>
                             <div class="input-group">
                                 <input type="number" step="0.001" min="0.001" name="weight" id="weight" class="form-control form-control-lg fw-bold text-primary font-mono" placeholder="0.000" required onkeydown="if(event.key==='-'||event.key==='e'||event.key==='E') event.preventDefault();" oninput="if(parseFloat(this.value)<0) this.value=0;">
@@ -700,7 +708,7 @@ require_once __DIR__ . '/../../includes/header.php';
                                 <input type="text" id="disp_net_payment_input" class="form-control font-mono fw-bold text-primary fs-5 bg-light" readonly value="₹ 0.00" style="cursor: not-allowed;">
                             </div>
                             <div class="form-text text-muted" style="font-size: 0.72rem;">
-                                Subtotal = (Raw Value = Weight × Price/ct) - Less AC% + Brokerage + GST + Other Expense
+                                Subtotal = (Raw Value = Wt × Price/ct) - Less AC% + Brokerage + GST + Other Expense
                             </div>
                         </div>
                     </div>
@@ -720,7 +728,7 @@ require_once __DIR__ . '/../../includes/header.php';
                         <!-- 26. Party Name -->
                         <div class="col-md-6">
                             <label class="form-label small fw-bold text-dark">
-                                ૨૬. પાર્ટીનું નામ (Party Name) *
+                                ૨૬. પાર્ટીનું નામ (Party) *
                             </label>
                             <select name="party_id" id="party_id" class="form-select select-search" required>
                                 <option value="">પાર્ટી શોધો અથવા પસંદ કરો...</option>
@@ -733,7 +741,7 @@ require_once __DIR__ . '/../../includes/header.php';
                         <!-- 27. Broker Name -->
                         <div class="col-md-6">
                             <label class="form-label small fw-bold text-dark">
-                                ૨૭. દલાલનું નામ (Broker Name)
+                                ૨૭. દલાલનું નામ (Broker)
                             </label>
                             <select name="broker_id" id="broker_id" class="form-select select-search">
                                 <option value="">Direct (કોઈ દલાલ નથી)</option>
@@ -822,7 +830,7 @@ require_once __DIR__ . '/../../includes/header.php';
                         <!-- 31. Total Visionary Price (Visionary Price * weight) -->
                         <div class="col-md-6">
                             <label class="form-label small fw-bold text-success">
-                                ૩૧. કુલ વિઝનરી રકમ (Total Visionary Price $) <span class="badge bg-success-subtle text-success border font-mono">Auto ($ × Weight)</span>
+                                ૩૧. કુલ વિઝનરી રકમ (Total Visionary Price $) <span class="badge bg-success-subtle text-success border font-mono">Auto ($ × Wt)</span>
                             </label>
                             <div class="input-group">
                                 <span class="input-group-text bg-success-subtle text-success fw-bold">$</span>
@@ -842,7 +850,7 @@ require_once __DIR__ . '/../../includes/header.php';
                 <div class="erp-card-header d-flex justify-content-between align-items-center">
                     <h6 class="header-title mb-0">
                         <span class="header-icon icon-emerald"><?= svg_icon('boxes-stacked') ?></span>
-                        ૧. ખરીદી અને જથ્થો (Basic Info & Quantity)
+                        ૧. ખરીદી અને જથ્થો (Basic Info & Qty)
                     </h6>
                     <span class="badge bg-success-subtle text-success border border-success-subtle font-mono px-2 py-1">
                         📦 PARCEL POLISH
@@ -863,7 +871,7 @@ require_once __DIR__ . '/../../includes/header.php';
                         <div class="col-md-6 col-lg-4">
                             <label class="form-label small fw-bold text-muted d-flex align-items-center gap-1">
                                 <span class="badge bg-secondary-subtle text-dark font-mono" style="font-size:0.7rem;">#2</span>
-                                Purchase Date (ખરીદી તારીખ) *
+                                Pur. Date (ખરીદી તારીખ) *
                             </label>
                             <input type="date" name="purchase_date" id="purchase_date" class="form-control font-mono" value="<?= date('Y-m-d') ?>" required>
                         </div>
@@ -872,7 +880,7 @@ require_once __DIR__ . '/../../includes/header.php';
                         <div class="col-md-12 col-lg-4">
                             <label class="form-label small fw-bold text-muted d-flex align-items-center gap-1">
                                 <span class="badge bg-secondary-subtle text-dark font-mono" style="font-size:0.7rem;">#3</span>
-                                Packet Number (પેકેટ નંબર)
+                                Packet No. (પેકેટ નંબર)
                             </label>
                             <input type="text" name="stock_id_custom" id="stock_id_custom" class="form-control font-mono fw-bold text-success" placeholder="દા.ત. PKT-001 અથવા ખાલી રાખો" value="">
                         </div>
@@ -893,7 +901,7 @@ require_once __DIR__ . '/../../includes/header.php';
                         <div class="col-md-4">
                             <label class="form-label small fw-bold text-primary d-flex align-items-center gap-1">
                                 <span class="badge bg-primary-subtle text-primary font-mono" style="font-size:0.7rem;">#5</span>
-                                Weight (Ct) (કુલ વજન કેરેટ) *
+                                Wt (Ct) (કુલ વજન કેરેટ) *
                             </label>
                             <div class="input-group">
                                 <input type="number" step="0.001" min="0.001" name="weight" id="weight" class="form-control fw-bold text-primary font-mono" placeholder="0.000" required onkeydown="if(event.key==='-'||event.key==='e'||event.key==='E') event.preventDefault();">
@@ -905,7 +913,7 @@ require_once __DIR__ . '/../../includes/header.php';
                         <div class="col-md-4">
                             <label class="form-label small fw-bold text-muted d-flex align-items-center gap-1">
                                 <span class="badge bg-secondary-subtle text-dark font-mono" style="font-size:0.7rem;">#6</span>
-                                Average Size (એવરેજ સાઇઝ: Weight/Pcs)
+                                Avg Size (એવરેજ સાઇઝ: Wt/Pcs)
                             </label>
                             <div class="input-group">
                                 <input type="text" id="disp_avg_size" class="form-control font-mono bg-light text-primary fw-bold" readonly value="0.0000 Ct/pc" style="cursor: not-allowed;">
@@ -1154,7 +1162,7 @@ require_once __DIR__ . '/../../includes/header.php';
                             <input type="text" id="disp_form_net_payment" class="form-control form-control-lg font-mono fw-bold text-primary bg-white" readonly value="₹ 0.00" style="cursor: not-allowed;">
                         </div>
                         <div class="form-text text-muted" style="font-size: 0.74rem;">
-                            <strong>Formula:</strong> ((Subtotal = (Raw Value = Weight ct × Price Per ct) - Less AC% (Raw Value × Less%)) + Brokerage (Subtotal × Brokerage%) + GST (Subtotal × GST%) + Other Expense)
+                            <strong>Formula:</strong> ((Subtotal = (Raw Value = Wt ct × Price Per ct) - Less AC% (Raw Value × Less%)) + Brokerage (Subtotal × Brokerage%) + GST (Subtotal × GST%) + Other Expense)
                         </div>
                     </div>
                 </div>
@@ -1174,7 +1182,7 @@ require_once __DIR__ . '/../../includes/header.php';
                         <div class="col-md-6">
                             <label class="form-label small fw-bold text-muted d-flex align-items-center gap-1">
                                 <span class="badge bg-secondary-subtle text-dark font-mono" style="font-size:0.7rem;">#17</span>
-                                Broker Name (દલાલનું નામ)
+                                Broker (દલાલનું નામ)
                             </label>
                             <select name="broker_id" id="broker_id" class="form-select">
                                 <option value="">Direct (કોઈ દલાલ નથી)</option>
@@ -1188,7 +1196,7 @@ require_once __DIR__ . '/../../includes/header.php';
                         <div class="col-md-6">
                             <label class="form-label small fw-bold text-muted d-flex align-items-center gap-1">
                                 <span class="badge bg-secondary-subtle text-dark font-mono" style="font-size:0.7rem;">#18</span>
-                                Party Name (પાર્ટીનું નામ) *
+                                Party (પાર્ટીનું નામ) *
                             </label>
                             <select name="party_id" id="party_id" class="form-select" required>
                                 <option value="">પાર્ટી શોધો અથવા પસંદ કરો...</option>
@@ -1309,7 +1317,7 @@ require_once __DIR__ . '/../../includes/header.php';
                     <div class="erp-terminal-body">
                         <!-- Weight and Price / Ct in Terminal Box as requested -->
                         <div class="erp-terminal-row">
-                            <span class="text-white-50">કુલ વજન (Weight):</span>
+                            <span class="text-white-50">કુલ વજન (Wt):</span>
                             <strong id="display_weight_val" class="text-white font-mono">0.000 Ct</strong>
                         </div>
                         <div class="erp-terminal-row">
@@ -1359,63 +1367,15 @@ require_once __DIR__ . '/../../includes/header.php';
                     </div>
                 </div>
 
-                <!-- 2. Payment Terms & Settlement -->
+                <!-- 2. Notes & Action -->
                 <div class="erp-form-card mb-3">
                     <div class="erp-card-header">
                         <h6 class="header-title">
-                            <span class="header-icon icon-gold"><?= svg_icon('calendar-check') ?></span>
-                            <?= $isParcel ? 'મુદત અને ચુકવણી (Settlement)' : 'ચુકવણી સ્થિતિ & વિગત (Payment Status)' ?>
+                            <span class="header-icon icon-gold"><?= svg_icon('notes') ?></span>
+                            નોંધ અને સેવ (Notes & Save)
                         </h6>
                     </div>
                     <div class="erp-card-body">
-                        <?php if ($isParcel): ?>
-                            <div class="mb-3">
-                                <label class="form-label small fw-bold text-muted mb-1">Due Days (મુદત દિવસ) *</label>
-                                <input type="number" name="due_days" id="due_days" class="form-control font-mono" value="50" min="0" required onkeydown="if(event.key==='-'||event.key==='e'||event.key==='E') event.preventDefault();" oninput="if(parseInt(this.value)<0) this.value=0;">
-                            </div>
-
-                            <div class="mb-3">
-                                <label class="form-label small fw-bold text-muted">Due Date (ચુકવણી છેલ્લી તારીખ) *</label>
-                                <input type="date" name="due_date" id="due_date" class="form-control bg-light font-mono" value="<?= date('Y-m-d', strtotime('+50 days')) ?>" required>
-                            </div>
-                        <?php endif; ?>
-
-                        <div class="mb-3">
-                            <label class="form-label small fw-bold text-muted">ચુકવણી સ્થિતિ (Payment Status) *</label>
-                            <select name="payment_status" id="payment_status_select" class="form-select no-search fw-semibold">
-                                <option value="pending" selected>🕒 Pending (બાકી મુદત)</option>
-                                <option value="partial">⏳ Partial (અંશતઃ ચૂકવેલ)</option>
-                                <option value="paid">✅ Paid (પૂરેપૂરું ચૂકવાઈ ગયું)</option>
-                            </select>
-                        </div>
-
-                        <!-- Pending Notice Box -->
-                        <div id="pending_payment_notice" class="alert alert-soft-warning py-2 px-3 small mb-3 border">
-                            <?= svg_icon('clock', 'me-1 text-warning') ?>
-                            બિલ નિયત મુદતે બાકી રહેશે. ખાતામાં ચૂકવણી થાય ત્યારે પેમેન્ટ એન્ટ્રી થશે.
-                        </div>
-
-                        <!-- Conditional Payment Settlement Box -->
-                        <div id="conditional_payment_box" style="display: none;" class="p-3 bg-light rounded-3 border mb-3">
-                            <div class="mb-2">
-                                <label class="form-label small fw-bold text-muted">ચૂકવેલ રકમ (Paid Amount INR) *</label>
-                                <input type="number" step="0.01" min="0" name="paid_amount" id="paid_amount" class="form-control fw-bold font-mono" value="0.00" onkeydown="if(event.key==='-'||event.key==='e'||event.key==='E') event.preventDefault();" oninput="if(parseFloat(this.value)<0) this.value=0;">
-                            </div>
-                            <div class="mb-2">
-                                <label class="form-label small fw-bold text-muted">ચૂકવ્યા તારીખ (Payment Date)</label>
-                                <input type="date" name="chukvya_date" class="form-control" value="<?= date('Y-m-d') ?>">
-                            </div>
-                            <div>
-                                <label class="form-label small fw-bold text-muted">બેંક / કેશ ખાતું (Bank Account)</label>
-                                <select name="bank_account_id" class="form-select">
-                                    <option value="">ખાતું પસંદ કરો...</option>
-                                    <?php foreach ($bankAccounts as $acc): ?>
-                                        <option value="<?= $acc['id'] ?>"><?= e($acc['account_name']) ?> (Bal: <?= format_inr($acc['current_balance']) ?>)</option>
-                                    <?php endforeach; ?>
-                                </select>
-                            </div>
-                        </div>
-
                         <div class="mb-3">
                             <label class="form-label small fw-bold text-muted">શેરો / વિગત (Notes)</label>
                             <textarea name="notes" class="form-control" rows="2" placeholder="<?= $isParcel ? 'પાર્સલ ક્વોલિટી અથવા બિલ સંબંધિત નોંધ...' : 'હીરા ક્વોલિટી અથવા ખરીદી સંબંધિત નોંધ...' ?>"></textarea>
@@ -1460,38 +1420,45 @@ document.addEventListener('DOMContentLoaded', function () {
     const purchaseDateInput = document.getElementById('purchase_date');
     const dueDaysInput = document.getElementById('due_days');
     const dueDateInput = document.getElementById('due_date');
+    const dispDueDateInput = document.getElementById('disp_due_date');
 
-    // Auto Due Date Calculation from Purchase Date + Due Days
+    // Auto Due Date Calculation from Purchase Date + Due Days (#19 Due Days -> #20 Due Date)
     function syncDueDateFromDays() {
         const purDateVal = purchaseDateInput ? purchaseDateInput.value : '';
-        const daysVal = parseInt(dueDaysInput ? dueDaysInput.value : 0) || 0;
+        const daysVal = parseInt(dueDaysInput ? dueDaysInput.value : 0, 10);
+        const days = isNaN(daysVal) || daysVal < 0 ? 0 : daysVal;
         if (!purDateVal) return;
-        const dt = new Date(purDateVal);
-        dt.setDate(dt.getDate() + daysVal);
-        const yyyy = dt.getFullYear();
-        const mm = String(dt.getMonth() + 1).padStart(2, '0');
-        const dd = String(dt.getDate()).padStart(2, '0');
-        if (dueDateInput) {
-            dueDateInput.value = `${yyyy}-${mm}-${dd}`;
+        const parts = purDateVal.split('-');
+        if (parts.length === 3) {
+            const y = parseInt(parts[0], 10);
+            const m = parseInt(parts[1], 10) - 1;
+            const d = parseInt(parts[2], 10);
+            const dt = new Date(y, m, d);
+            dt.setDate(dt.getDate() + days);
+            const yyyy = dt.getFullYear();
+            const mm = String(dt.getMonth() + 1).padStart(2, '0');
+            const dd = String(dt.getDate()).padStart(2, '0');
+            const formattedDate = `${yyyy}-${mm}-${dd}`;
+            if (dueDateInput) {
+                dueDateInput.value = formattedDate;
+            }
+            if (dispDueDateInput) {
+                dispDueDateInput.value = formattedDate;
+            }
         }
     }
 
-    dueDaysInput?.addEventListener('input', syncDueDateFromDays);
-    purchaseDateInput?.addEventListener('change', syncDueDateFromDays);
-
-    // Payment Status Select Toggle
-    const paymentStatusSelect = document.getElementById('payment_status_select');
-    const conditionalPaymentBox = document.getElementById('conditional_payment_box');
-    const pendingNotice = document.getElementById('pending_payment_notice');
-    paymentStatusSelect?.addEventListener('change', function () {
-        if (this.value === 'paid' || this.value === 'partial') {
-            if (conditionalPaymentBox) conditionalPaymentBox.style.display = 'block';
-            if (pendingNotice) pendingNotice.style.display = 'none';
-        } else {
-            if (conditionalPaymentBox) conditionalPaymentBox.style.display = 'none';
-            if (pendingNotice) pendingNotice.style.display = 'block';
-        }
-    });
+    if (dueDaysInput) {
+        dueDaysInput.addEventListener('input', syncDueDateFromDays);
+        dueDaysInput.addEventListener('change', syncDueDateFromDays);
+        dueDaysInput.addEventListener('keyup', syncDueDateFromDays);
+    }
+    if (purchaseDateInput) {
+        purchaseDateInput.addEventListener('input', syncDueDateFromDays);
+        purchaseDateInput.addEventListener('change', syncDueDateFromDays);
+    }
+    // Initial sync
+    syncDueDateFromDays();
 
     if (!isParcelMode) {
         // ================= GIA SPECIFIC CLIENT LOGIC =================
@@ -1611,10 +1578,22 @@ document.addEventListener('DOMContentLoaded', function () {
 
         function populateColorDescriptions(selectedTagName, preserveVal = '') {
             if (!parcelColorDescSelect) return;
-            parcelColorDescSelect.innerHTML = '<option value="">-- કલર વિગત પસંદ કરો --</option>';
+            parcelColorDescSelect.innerHTML = '';
 
-            const matchedTag = polishColorMaster.find(t => t.tag_name === selectedTagName);
+            const selectedTagVal = (selectedTagName || '').trim().toLowerCase();
+            const matchedTag = polishColorMaster.find(t => {
+                if (!selectedTagVal) return false;
+                const tName = (t.tag_name || '').trim().toLowerCase();
+                const tCode = (t.tag_code || '').trim().toLowerCase();
+                return tName === selectedTagVal || tCode === selectedTagVal || selectedTagVal.startsWith(tName) || tName.startsWith(selectedTagVal);
+            });
+
             if (matchedTag && matchedTag.descriptions && matchedTag.descriptions.length > 0) {
+                const defOpt = document.createElement('option');
+                defOpt.value = '';
+                defOpt.textContent = '-- કલર વિગત પસંદ કરો --';
+                parcelColorDescSelect.appendChild(defOpt);
+
                 matchedTag.descriptions.forEach(d => {
                     const opt = document.createElement('option');
                     opt.value = d.description_name;
@@ -1624,23 +1603,16 @@ document.addEventListener('DOMContentLoaded', function () {
                     }
                     parcelColorDescSelect.appendChild(opt);
                 });
+            } else if (selectedTagVal) {
+                const opt = document.createElement('option');
+                opt.value = '';
+                opt.textContent = '-- કોઈ વિગત ઉપલબ્ધ નથી --';
+                parcelColorDescSelect.appendChild(opt);
             } else {
-                polishColorMaster.forEach(t => {
-                    if (t.descriptions && t.descriptions.length > 0) {
-                        const grp = document.createElement('optgroup');
-                        grp.label = t.tag_name;
-                        t.descriptions.forEach(d => {
-                            const opt = document.createElement('option');
-                            opt.value = d.description_name;
-                            opt.textContent = d.description_name;
-                            if (preserveVal && preserveVal === d.description_name) {
-                                opt.selected = true;
-                            }
-                            grp.appendChild(opt);
-                        });
-                        parcelColorDescSelect.appendChild(grp);
-                    }
-                });
+                const opt = document.createElement('option');
+                opt.value = '';
+                opt.textContent = '-- પહેલા કલર ટેગ પસંદ કરો --';
+                parcelColorDescSelect.appendChild(opt);
             }
         }
 
@@ -1976,7 +1948,7 @@ document.addEventListener('DOMContentLoaded', function () {
     // Submit Guard
     purchaseForm?.addEventListener('submit', function (e) {
         // Strict Zero & Negative Value Guard
-        const numInputs = purchaseForm.querySelectorAll('input[type="number"]');
+        const numInputs = purchaseForm.querySelectorAll('input[type="No."]');
         for (let inp of numInputs) {
             const val = parseFloat(inp.value);
             if (!isNaN(val) && val < 0) {

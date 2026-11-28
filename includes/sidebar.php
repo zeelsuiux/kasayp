@@ -39,16 +39,15 @@ $isStaffOutsource = (strpos($currentUri, '/modules/staff_outsource/') !== false)
 $typeParam = $_GET['type'] ?? '';
 
 $isBroker    = ($isPartiesModule && ($typeParam === 'broker' || strpos($currentUri, 'type=broker') !== false));
-$isOutsource = ($isPartiesModule && ($typeParam === 'outsource' || strpos($currentUri, 'type=outsource') !== false)) || $isStaffOutsource;
+$isOutsource = (strpos($currentUri, 'view=outsource') !== false) || (strpos($currentUri, '/modules/outsource/') !== false) || ($isPartiesModule && ($typeParam === 'outsource' || strpos($currentUri, 'type=outsource') !== false)) || $isStaffOutsource;
 $isParty     = ($isPartiesModule && !$isBroker && !$isOutsource);
 
 $isAssort    = (strpos($currentUri, '/modules/assort/') !== false);
 $isKapan     = (strpos($currentUri, '/modules/kapan/') !== false);
-$isJobwork   = (strpos($currentUri, '/modules/process/') !== false && strpos($currentUri, 'barcode_scanner.php') === false) || strpos($currentUri, '/modules/stock/') !== false || strpos($currentUri, '/modules/tops/') !== false;
-$isBoil      = (strpos($currentUri, '/modules/boil/') !== false);
+$isJobwork   = !$isOutsource && ((strpos($currentUri, '/modules/process/') !== false && strpos($currentUri, 'barcode_scanner.php') === false) || strpos($currentUri, '/modules/stock/') !== false || strpos($currentUri, '/modules/tops/') !== false);
+$isBoil      = (strpos($currentUri, '/modules/boil/') !== false && strpos($currentUri, 'reassort.php') === false);
+$isReassort  = (strpos($currentUri, '/modules/boil/reassort.php') !== false) || (strpos($currentUri, '/modules/reassort/') !== false);
 $isBarcode   = (strpos($currentUri, '/modules/process/barcode_scanner.php') !== false);
-
-$isJangad    = (strpos($currentUri, '/modules/jangad/') !== false);
 
 $isNetworth  = (strpos($currentUri, '/modules/finance/networth.php') !== false);
 $isSchedule  = (strpos($currentUri, '/modules/finance/schedule.php') !== false);
@@ -62,8 +61,8 @@ $isSettings  = (strpos($currentUri, '/modules/admin/settings.php') !== false) ||
 
 // Group Active Flags
 $isTradeActive   = ($isRoughTrade || $isPolishHub || $isPolishGia || $isPolishParcel || $isParty || $isBroker);
-$isMfgActive     = ($isAssort || $isKapan || $isJobwork || $isBoil || $isBarcode || $isOutsource);
-$isStockActive   = ($isRoughStock || $isPolishStock || $isJangad);
+$isMfgActive     = ($isAssort || $isKapan || $isJobwork || $isBoil || $isReassort || $isBarcode || $isOutsource);
+$isStockActive   = ($isRoughStock || $isPolishStock);
 $isFinanceActive = ($isTx || $isNetworth || $isSchedule || $isBrokerage);
 $isSettingActive = ($isReports || $isTeam || $isSettings || $isBackup);
 ?>
@@ -86,7 +85,7 @@ $isSettingActive = ($isReports || $isTeam || $isSettings || $isBackup);
            href="<?= BASE_URL ?>/modules/dashboard/index.php"
            data-title="Dashboard">
             <?= svg_icon('home', '', 18) ?>
-            <span>Dashboard (ડેશબોર્ડ)</span>
+            <span>Dashboard</span>
         </a>
 
         <!-- 1. ખરીદી-વેચાણ (Trade Group) -->
@@ -109,13 +108,7 @@ $isSettingActive = ($isReports || $isTeam || $isSettings || $isBackup);
                    href="<?= BASE_URL ?>/modules/rough/index.php"
                    data-title="Rough">
                     <?= svg_icon('shapes', '', 15) ?>
-                    <span>Rough (રફ ખરીદી-વેચાણ)</span>
-                </a>
-                <a class="nav-link <?= $isPolishHub ? 'active' : '' ?>"
-                   href="<?= BASE_URL ?>/modules/polish/index.php"
-                   data-title="Polish">
-                    <?= svg_icon('gem', '', 15) ?>
-                    <span>Polish (પોલિશ)</span>
+                    <span>Rough</span>
                 </a>
                 <a class="nav-link <?= $isPolishGia ? 'active' : '' ?>"
                    href="<?= BASE_URL ?>/modules/polish/index.php?section=gia&tab=gia_stock"
@@ -133,13 +126,13 @@ $isSettingActive = ($isReports || $isTeam || $isSettings || $isBackup);
                    href="<?= BASE_URL ?>/modules/parties/index.php?type=party"
                    data-title="Party">
                     <?= svg_icon('users', '', 15) ?>
-                    <span>Party (પાર્ટી / વેપારી)</span>
+                    <span>Party</span>
                 </a>
                 <a class="nav-link <?= $isBroker ? 'active' : '' ?>"
                    href="<?= BASE_URL ?>/modules/parties/index.php?type=broker"
                    data-title="Dalal">
                     <?= svg_icon('handshake', '', 15) ?>
-                    <span>Dalal (દલાલ / બ્રોકર)</span>
+                    <span>Dalal</span>
                 </a>
             </div>
         </div>
@@ -155,7 +148,7 @@ $isSettingActive = ($isReports || $isTeam || $isSettings || $isBackup);
                data-title="ઉત્પાદન">
                 <div class="d-flex align-items-center gap-2.5">
                     <?= svg_icon('diagram-project', '', 18) ?>
-                    <span>ઉત્પાદન (પ્રોસેસ)</span>
+                    <span>ઉત્પાદન</span>
                 </div>
                 <?= svg_icon('chevron-down', 'sidebar-arrow-icon', 12) ?>
             </a>
@@ -164,37 +157,43 @@ $isSettingActive = ($isReports || $isTeam || $isSettings || $isBackup);
                    href="<?= BASE_URL ?>/modules/assort/index.php"
                    data-title="Assort">
                     <?= svg_icon('layer-group', '', 15) ?>
-                    <span>Assort (એસોર્ટ વર્ગીકરણ)</span>
+                    <span>Assort</span>
                 </a>
                 <a class="nav-link <?= $isKapan ? 'active' : '' ?>"
                    href="<?= BASE_URL ?>/modules/kapan/index.php"
                    data-title="Kapan">
                     <?= svg_icon('boxes-stacked', '', 15) ?>
-                    <span>Kapan (કાપન ઉત્પાદન)</span>
+                    <span>Kapan</span>
                 </a>
                 <a class="nav-link <?= $isJobwork ? 'active' : '' ?>"
                    href="<?= BASE_URL ?>/modules/process/jobwork_stock.php"
                    data-title="Job Work">
                     <?= svg_icon('briefcase', '', 15) ?>
-                    <span>Job Work (જોબવર્ક)</span>
+                    <span>Job Work</span>
                 </a>
                 <a class="nav-link <?= $isBoil ? 'active' : '' ?>"
                    href="<?= BASE_URL ?>/modules/boil/index.php"
                    data-title="Boiling">
                     <?= svg_icon('fire-burner', '', 15) ?>
-                    <span>Boiling (બોઇલિંગ)</span>
+                    <span>Boiling</span>
+                </a>
+                <a class="nav-link <?= $isReassort ? 'active' : '' ?>"
+                   href="<?= BASE_URL ?>/modules/boil/reassort.php"
+                   data-title="Re-Assort">
+                    <?= svg_icon('recycle', '', 15) ?>
+                    <span>Re-Assort</span>
                 </a>
                 <a class="nav-link <?= $isBarcode ? 'active' : '' ?>"
                    href="<?= BASE_URL ?>/modules/process/barcode_scanner.php"
                    data-title="Barcode">
                     <?= svg_icon('barcode', '', 15) ?>
-                    <span>Barcode (બારકોડ સ્કેનર)</span>
+                    <span>Barcode</span>
                 </a>
                 <a class="nav-link <?= $isOutsource ? 'active' : '' ?>"
                    href="<?= BASE_URL ?>/modules/parties/index.php?type=outsource"
                    data-title="Outsource">
                     <?= svg_icon('industry', '', 15) ?>
-                    <span>Outsource (આઉટસોર્સ)</span>
+                    <span>Outsource</span>
                 </a>
             </div>
         </div>
@@ -210,7 +209,7 @@ $isSettingActive = ($isReports || $isTeam || $isSettings || $isBackup);
                data-title="સ્ટોક">
                 <div class="d-flex align-items-center gap-2.5">
                     <?= svg_icon('warehouse', '', 18) ?>
-                    <span>સ્ટોક (ઇન્વેન્ટરી)</span>
+                    <span>સ્ટોક</span>
                 </div>
                 <?= svg_icon('chevron-down', 'sidebar-arrow-icon', 12) ?>
             </a>
@@ -219,19 +218,13 @@ $isSettingActive = ($isReports || $isTeam || $isSettings || $isBackup);
                    href="<?= BASE_URL ?>/modules/rough/index.php?tab=stock"
                    data-title="Rough Stock">
                     <?= svg_icon('shapes', '', 15) ?>
-                    <span>Rough Stock (રફ હાજર સ્ટોક)</span>
+                    <span>Rough Stock</span>
                 </a>
                 <a class="nav-link <?= $isPolishStock ? 'active' : '' ?>"
                    href="<?= BASE_URL ?>/modules/polish/index.php?tab=gia_stock"
                    data-title="Polish Stock">
                     <?= svg_icon('gem', '', 15) ?>
-                    <span>Polish Stock (પોલિશ સ્ટોક)</span>
-                </a>
-                <a class="nav-link <?= $isJangad ? 'active' : '' ?>"
-                   href="<?= BASE_URL ?>/modules/jangad/index.php"
-                   data-title="Jangad Memo">
-                    <?= svg_icon('file-invoice', '', 15) ?>
-                    <span>Jangad Memo (જાંગડ મેમો)</span>
+                    <span>Polish Stock</span>
                 </a>
             </div>
         </div>
@@ -247,7 +240,7 @@ $isSettingActive = ($isReports || $isTeam || $isSettings || $isBackup);
                data-title="નાણાં">
                 <div class="d-flex align-items-center gap-2.5">
                     <?= svg_icon('wallet', '', 18) ?>
-                    <span>નાણાં (હિસાબ)</span>
+                    <span>નાણાં</span>
                 </div>
                 <?= svg_icon('chevron-down', 'sidebar-arrow-icon', 12) ?>
             </a>
@@ -256,25 +249,25 @@ $isSettingActive = ($isReports || $isTeam || $isSettings || $isBackup);
                    href="<?= BASE_URL ?>/modules/finance/transactions.php"
                    data-title="Transactions">
                     <?= svg_icon('receipt', '', 15) ?>
-                    <span>Transactions (લેવડ-દેવડ)</span>
+                    <span>Transactions</span>
                 </a>
                 <a class="nav-link <?= $isNetworth ? 'active' : '' ?>"
                    href="<?= BASE_URL ?>/modules/finance/networth.php"
                    data-title="Networth">
                     <?= svg_icon('scale-balanced', '', 15) ?>
-                    <span>Networth (કુલ મૂડી / નેટવર્થ)</span>
+                    <span>Networth</span>
                 </a>
                 <a class="nav-link <?= $isSchedule ? 'active' : '' ?>"
                    href="<?= BASE_URL ?>/modules/finance/schedule.php"
-                   data-title="Payment Schedule">
+                   data-title="Schedule">
                     <?= svg_icon('bell', '', 15) ?>
-                    <span>Schedule (મુદત એલર્ટ)</span>
+                    <span>Schedule</span>
                 </a>
                 <a class="nav-link <?= $isBrokerage ? 'active' : '' ?>"
                    href="<?= BASE_URL ?>/modules/finance/brokerage.php"
                    data-title="Brokerage">
                     <?= svg_icon('handshake', '', 15) ?>
-                    <span>Dalali (દલાલી હિસાબ)</span>
+                    <span>Dalali</span>
                 </a>
             </div>
         </div>
@@ -290,7 +283,7 @@ $isSettingActive = ($isReports || $isTeam || $isSettings || $isBackup);
                data-title="સેટિંગ">
                 <div class="d-flex align-items-center gap-2.5">
                     <?= svg_icon('gear', '', 18) ?>
-                    <span>સેટિંગ & રિપોર્ટ્સ</span>
+                    <span>સેટિંગ્સ</span>
                 </div>
                 <?= svg_icon('chevron-down', 'sidebar-arrow-icon', 12) ?>
             </a>
@@ -299,25 +292,25 @@ $isSettingActive = ($isReports || $isTeam || $isSettings || $isBackup);
                    href="<?= BASE_URL ?>/modules/reports/summary.php"
                    data-title="Reports">
                     <?= svg_icon('chart-pie', '', 15) ?>
-                    <span>Reports (રિપોર્ટ & સારાંશ)</span>
+                    <span>Reports</span>
                 </a>
                 <a class="nav-link <?= $isTeam ? 'active' : '' ?>"
                    href="<?= BASE_URL ?>/modules/admin/users.php"
-                   data-title="Team Member">
+                   data-title="Team">
                     <?= svg_icon('users-gear', '', 15) ?>
-                    <span>Team (ટીમ & યુઝર્સ)</span>
+                    <span>Team</span>
                 </a>
                 <a class="nav-link <?= $isSettings ? 'active' : '' ?>"
                    href="<?= BASE_URL ?>/modules/admin/settings.php"
                    data-title="Setting">
                     <?= svg_icon('sliders', '', 15) ?>
-                    <span>Settings (સિસ્ટમ સેટિંગ્સ)</span>
+                    <span>Settings</span>
                 </a>
                 <a class="nav-link <?= $isBackup ? 'active' : '' ?>"
                    href="<?= BASE_URL ?>/modules/admin/backup.php"
                    data-title="Backup">
                     <?= svg_icon('cloud-arrow-down', '', 15) ?>
-                    <span>Backup (ડેટા બેકઅપ)</span>
+                    <span>Backup</span>
                 </a>
             </div>
         </div>

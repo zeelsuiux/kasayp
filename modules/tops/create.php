@@ -107,7 +107,7 @@ require_once __DIR__ . '/../../includes/header.php';
 
                     <div class="row g-3">
                         <div class="col-md-6">
-                            <label class="form-label small fw-bold text-primary">વજન (Weight Carat) *</label>
+                            <label class="form-label small fw-bold text-primary">વજન (Wt Carat) *</label>
                             <div class="input-group">
                                 <input min="0" type="number" step="0.01" name="weight" id="top_wt" class="form-control form-control-lg fw-bold text-primary font-mono" placeholder="0.00" required oninput="calcTopTotal()">
                                 <span class="input-group-text fw-bold text-primary">Ct</span>

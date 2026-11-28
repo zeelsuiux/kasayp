@@ -59,17 +59,17 @@ foreach ($purchases as $pp) {
 
 <!-- Master Purchases Segmented Tab Bar -->
 <?= render_segmented_tabs([
-    ['url' => BASE_URL . '/modules/rough_purchase/index.php', 'label' => 'Rough ખરીદી (Rough Buy)', 'icon' => 'gem', 'count' => $roughCount],
-    ['url' => BASE_URL . '/modules/polish_purchase/index.php', 'label' => 'Polish ખરીદી (Polish Buy)', 'icon' => 'shapes', 'count' => $polishCount, 'active' => true],
+    ['url' => BASE_URL . '/modules/rough_purchase/index.php', 'label' => 'રફ ખરીદી', 'icon' => 'gem', 'count' => $roughCount],
+    ['url' => BASE_URL . '/modules/polish_purchase/index.php', 'label' => 'પોલિશ ખરીદી', 'icon' => 'shapes', 'count' => $polishCount, 'active' => true],
 ]) ?>
 
 <!-- Standardized Enterprise Page Header -->
 <?= render_page_header(
-    'Polish ખરીદી રજિસ્ટર (Polish Diamond Purchases)',
+    'પોલિશ ખરીદી રજિસ્ટર',
     '',
     'shapes',
-    '<a href="' . BASE_URL . '/modules/reports/export.php?type=polish_purchase' . (!empty($_SERVER['QUERY_STRING']) ? '&' . htmlspecialchars($_SERVER['QUERY_STRING']) : '') . '" class="btn btn-outline-success px-3 shadow-sm">' . svg_icon('file-excel', 'me-1') . 'Excel માં Export</a>' .
-    '<a href="' . BASE_URL . '/modules/polish_purchase/create.php" class="btn btn-primary px-3 shadow-sm">' . svg_icon('plus', 'me-1') . 'નવી Polish ખરીદી</a>'
+    '<a href="' . BASE_URL . '/modules/reports/export.php?type=polish_purchase' . (!empty($_SERVER['QUERY_STRING']) ? '&' . htmlspecialchars($_SERVER['QUERY_STRING']) : '') . '" class="btn btn-outline-success px-3 shadow-sm">' . svg_icon('file-excel', 'me-1') . 'Export</a>' .
+    '<a href="' . BASE_URL . '/modules/polish_purchase/create.php" class="btn btn-primary px-3 shadow-sm">' . svg_icon('plus', 'me-1') . 'નવી પોલિશ ખરીદી</a>'
 ) ?>
 
 <!-- Donezo Metric Stat Cards -->

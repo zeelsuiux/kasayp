@@ -9,6 +9,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/../../config/config.php';
 require_once __DIR__ . '/../../config/database.php';
 require_once __DIR__ . '/../../includes/auth.php';
+require_once __DIR__ . '/../../includes/csrf.php';
 require_once __DIR__ . '/../../includes/helpers.php';
 
 require_login();
@@ -39,12 +40,14 @@ $kapanAssignments = get_jangad_kapan_assignments($id);
 $legacyItems = [];
 if (empty($kapanAssignments)) {
     $itemStmt = $pdo->prepare("
-        SELECT ji.*, ps.packet_no, ps.shape, ps.color, ps.clarity, ps.cut, ps.gia_number,
+        SELECT ji.*, ps.packet_no, ps.shape as ps_shape, ps.color, ps.clarity as ps_clarity, ps.cut, ps.gia_number,
+               rp.purchase_no as rough_purchase_no,
                COALESCE(ji.kapan_id, ps.kapan_id) as resolved_kapan_id,
                k.kapan_code, k.kapan_name,
                psale.invoice_no as linked_invoice_no
         FROM jangad_items ji
         LEFT JOIN polish_stocks ps ON ji.polish_stock_id = ps.id
+        LEFT JOIN rough_purchases rp ON ji.rough_purchase_id = rp.id
         LEFT JOIN kapans k ON COALESCE(ji.kapan_id, ps.kapan_id) = k.id
         LEFT JOIN polish_sales psale ON ji.polish_sale_id = psale.id
         WHERE ji.jangad_id = ?
@@ -74,10 +77,12 @@ $catTitles = [
 $catName = $catTitles[$jangad['category']] ?? strtoupper(str_replace('_', ' ', $jangad['category']));
 ?>
 <!DOCTYPE html>
-<html lang="gu">
+<html lang="<?= e(current_ui_language()) ?>">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="base-url" content="<?= e(BASE_URL) ?>">
+    <meta name="csrf-token" content="<?= e(get_csrf_token()) ?>">
     <title>Jangad Voucher - <?= e($jangad['jangad_no']) ?> | Kasyap Gems</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -280,106 +285,257 @@ $catName = $catTitles[$jangad['category']] ?? strtoupper(str_replace('_', ' ', $
                 <div class="d-flex align-items-center justify-content-between mb-2">
                     <h6 class="fw-bold text-dark mb-0 d-flex align-items-center gap-2">
                         <?= svg_icon('gem', 'text-primary', 16) ?>
-                        <span>પોલિશ હીરા વિગત (<?= count($legacyItems) ?>)</span>
+                        <span><?= ($jangad['category'] ?? '') === 'lab_gia' ? 'GIA સર્ટિફિકેશન મોકલેલ પોલિશ હીરા વિગત' : 'પોલિશ હીરા વિગત' ?> (<?= count($legacyItems) ?>)</span>
                     </h6>
                 </div>
                 <div class="table-responsive">
                     <table class="table table-bordered table-voucher align-middle">
-                        <thead>
-                            <tr>
-                                <th style="width: 40px;">#</th>
-                                <th>પોલિશ પેકેટ / મૂળ કાપન</th>
-                                <th class="text-center" style="width: 80px;">ઇસ્યુ નંગ</th>
-                                <th class="text-end" style="width: 95px;">ઇસ્યુ વજન</th>
-                                <th class="text-end" style="width: 95px;">ભાવ / Ct</th>
-                                <th class="text-end" style="width: 115px;">વેચાણ (Sold)</th>
-                                <th class="text-end" style="width: 115px;">કાપન પરત (Ret)</th>
-                                <th class="text-end" style="width: 95px;">બાકી વજન</th>
-                                <th class="text-center" style="width: 85px;">સ્થિતિ</th>
-                                <th class="no-print text-end" style="width: 145px;">એક્શન</th>
-                            </tr>
-                        </thead>
+                        <?php $isLabGiaVoucher = (($jangad['category'] ?? '') === 'lab_gia'); ?>
+                        <?php if ($isLabGiaVoucher): ?>
+                            <!-- GIA CERTIFICATION JANGAD VIEW COLUMNS:
+                                 SERIAL NO, PACKET NO (CLIENT PACKET NO), WEIGHT(CT), SHAPE, COLOR TAG, COLOR DESCRIPTION, CLARITY, LENGTH, WIDTH, DEPTH, POLISH, SYMETTERY, RATION(LENGTH/WIDTH), DEPTH%, STATUS, ACTION -->
+                            <thead class="table-light text-center small text-uppercase fw-bold text-secondary">
+                                <tr>
+                                    <th class="text-nowrap" style="width: 50px;">Sr No</th>
+                                    <th class="text-start text-nowrap">Packet No</th>
+                                    <th class="text-end text-nowrap" style="width: 95px;">Wt (Ct)</th>
+                                    <th class="text-center text-nowrap" style="width: 90px;">Shape</th>
+                                    <th class="text-center text-nowrap" style="width: 95px;">Color Tag</th>
+                                    <th class="text-start text-nowrap">Color Desc</th>
+                                    <th class="text-center text-nowrap" style="width: 75px;">Clarity</th>
+                                    <th class="text-end text-nowrap" style="width: 75px;">Length</th>
+                                    <th class="text-end text-nowrap" style="width: 75px;">Width</th>
+                                    <th class="text-end text-nowrap" style="width: 75px;">Depth</th>
+                                    <th class="text-center text-nowrap" style="width: 75px;">Polish</th>
+                                    <th class="text-center text-nowrap" style="width: 80px;">Symmetry</th>
+                                    <th class="text-end text-nowrap" style="width: 85px;">Ratio</th>
+                                    <th class="text-end text-nowrap" style="width: 90px;">Depth %</th>
+                                    <th class="text-center text-nowrap" style="width: 75px;">Status</th>
+                                    <th class="no-print text-end text-nowrap" style="width: 95px;">Action</th>
+                                </tr>
+                            </thead>
+                        <?php else: ?>
+                            <thead class="table-light text-center small text-uppercase fw-bold text-secondary">
+                                <tr>
+                                    <th class="text-nowrap" style="width: 50px;">Sr No</th>
+                                    <th class="text-start text-nowrap">Packet Info</th>
+                                    <th class="text-start text-nowrap">Color Desc</th>
+                                    <th class="text-center text-nowrap" style="width: 80px;">Clarity</th>
+                                    <th class="text-center text-nowrap" style="width: 90px;">Shape</th>
+                                    <th class="text-end text-nowrap" style="width: 95px;">Wt (Ct)</th>
+                                    <th class="text-end text-nowrap" style="width: 120px;">Price/Ct</th>
+                                    <th class="text-end text-nowrap" style="width: 110px;">Total</th>
+                                    <th class="text-center text-nowrap" style="width: 95px;">Return Date</th>
+                                    <th class="text-end text-nowrap" style="width: 95px;">Return</th>
+                                    <th class="text-center text-nowrap" style="width: 75px;">Status</th>
+                                    <th class="no-print text-end text-nowrap" style="width: 115px;">Action</th>
+                                </tr>
+                            </thead>
+                        <?php endif; ?>
                         <tbody>
-                            <?php $idx = 1; $totMemoValue = 0.0; foreach ($legacyItems as $it):
+                            <?php 
+                            $idx = 1; 
+                            $totMemoInr = 0.0;
+                            $totMemoUsd = 0.0;
+                            $totIssuedWt = 0.0;
+                            $totRetWt = 0.0;
+
+                            foreach ($legacyItems as $it):
                                 $issWt     = (float)$it['issued_weight'];
+                                $totIssuedWt += $issWt;
                                 $itSoldPcs = (int)($it['sold_pcs'] ?? 0);
                                 $itSoldWt  = (float)($it['sold_weight'] ?? 0);
                                 $itRetPcs  = (int)($it['returned_pcs'] ?? 0);
                                 $itRetWt   = (float)($it['returned_weight'] ?? 0);
+                                $totRetWt  += $itRetWt;
                                 $itPendWt  = max(0.0, round($issWt - $itSoldWt - $itRetWt, 3));
                                 $itPendPcs = max(0, (int)$it['issued_pcs'] - $itSoldPcs - $itRetPcs);
-                                $askRate   = (float)($it['charges'] ?? 0);
-                                $totMemoValue += ($issWt * $askRate);
+
+                                $currency  = (!empty($it['asking_currency']) && strtoupper($it['asking_currency']) === 'USD') ? 'USD' : 'INR';
+                                $rateVal   = ($currency === 'USD' && (float)($it['asking_rate_usd'] ?? 0) > 0)
+                                    ? (float)$it['asking_rate_usd']
+                                    : (float)($it['charges'] ?? 0);
+                                $lineTotal = (float)($it['total_amount'] ?? ($issWt * $rateVal));
+
+                                if ($currency === 'USD') {
+                                    $totMemoUsd += $lineTotal;
+                                } else {
+                                    $totMemoInr += $lineTotal;
+                                }
+
+                                $colorDesc = trim((string)($it['color_description'] ?: ($it['description'] ?? '')));
+                                $clarityVal = trim((string)($it['clarity'] ?: ($it['ps_clarity'] ?? '')));
+                                $shapeVal   = trim((string)($it['shape'] ?: ($it['ps_shape'] ?? ($it['shape'] ?? ''))));
+                                $rowRetDate = !empty($it['expected_return_date']) ? $it['expected_return_date'] : ($jangad['expected_return_date'] ?? null);
                                 $kapanCode = trim((string)($it['kapan_code'] ?? ''));
                                 $kapanId   = (int)($it['resolved_kapan_id'] ?? 0);
                             ?>
-                                <tr>
-                                    <td><?= $idx++ ?></td>
-                                    <td>
-                                        <strong class="text-dark"><?= e($it['description']) ?></strong>
-                                        <div class="mt-1 d-flex flex-wrap gap-1 align-items-center">
+                                <?php if ($isLabGiaVoucher): ?>
+                                    <tr>
+                                        <td class="text-center font-mono text-muted"><?= $idx++ ?></td>
+                                        <td>
+                                            <strong class="text-dark font-mono"><?= e($it['packet_no'] ?: $it['description']) ?></strong>
                                             <?php if ($kapanId > 0 && $kapanCode !== ''): ?>
-                                                <a href="<?= BASE_URL ?>/modules/kapan/view.php?id=<?= $kapanId ?>" class="badge bg-secondary-subtle text-dark border text-decoration-none font-mono small no-print-link">
+                                                <span class="badge bg-secondary-subtle text-dark border font-mono small ms-1" style="font-size: 0.70rem;">
                                                     કાપન: <?= e($kapanCode) ?>
+                                                </span>
+                                            <?php endif; ?>
+                                        </td>
+                                        <td class="text-end font-mono text-dark fw-bold"><?= format_carat($issWt) ?></td>
+                                        <td class="text-center font-mono small"><?= e($shapeVal ?: '—') ?></td>
+                                        <td class="text-center font-mono small"><?= e($it['color_tag'] ?: '—') ?></td>
+                                        <td><span class="text-dark small"><?= e($colorDesc ?: '—') ?></span></td>
+                                        <td class="text-center font-mono small fw-semibold"><?= e($clarityVal ?: '—') ?></td>
+                                        <td class="text-end font-mono small"><?= !empty($it['length_mm']) ? number_format((float)$it['length_mm'], 2) : '—' ?></td>
+                                        <td class="text-end font-mono small"><?= !empty($it['width_mm']) ? number_format((float)$it['width_mm'], 2) : '—' ?></td>
+                                        <td class="text-end font-mono small"><?= !empty($it['depth_mm']) ? number_format((float)$it['depth_mm'], 2) : '—' ?></td>
+                                        <td class="text-center font-mono small"><?= e($it['polish'] ?: '—') ?></td>
+                                        <td class="text-center font-mono small"><?= e($it['symmetry'] ?: '—') ?></td>
+                                        <td class="text-end font-mono small"><?= !empty($it['ratio']) ? number_format((float)$it['ratio'], 2) : '—' ?></td>
+                                        <td class="text-end font-mono small"><?= !empty($it['depth_percentage']) ? (number_format((float)$it['depth_percentage'], 2) . '%') : '—' ?></td>
+                                        <td class="text-center">
+                                            <?php if ($it['status'] === 'returned' || $itPendWt <= 0.0005 || $itPendPcs <= 0): ?>
+                                                <span class="finora-pill finora-pill-green">પૂર્ણ</span>
+                                            <?php elseif ($it['status'] === 'partially_returned' || $itRetWt > 0): ?>
+                                                <span class="finora-pill finora-pill-amber">અંશતઃ પરત</span>
+                                            <?php else: ?>
+                                                <span class="finora-pill finora-pill-rose">બાકી</span>
+                                            <?php endif; ?>
+                                        </td>
+                                        <td class="no-print text-end text-nowrap">
+                                            <?php if ($itPendWt > 0.0005): ?>
+                                                <a href="<?= BASE_URL ?>/modules/jangad/return.php?id=<?= $id ?>" class="btn btn-sm btn-outline-success rounded-pill py-1 px-2.5" title="GIA સર્ટિફિકેશન પૂર્ણ / પરત જમા">
+                                                    <?= svg_icon('rotate-left', 'me-1', 12) ?>પરત જમા
                                                 </a>
+                                            <?php else: ?>
+                                                <span class="text-muted small">—</span>
                                             <?php endif; ?>
-                                            <?php if (!empty($it['gia_number']) && strpos((string)$it['description'], (string)$it['gia_number']) === false): ?>
-                                                <span class="badge bg-info-subtle text-info border font-mono small">GIA: <?= e($it['gia_number']) ?></span>
+                                        </td>
+                                    </tr>
+                                <?php else: ?>
+                                    <tr>
+                                        <td class="text-center font-mono text-muted"><?= $idx++ ?></td>
+                                        <td>
+                                            <strong class="text-dark font-mono"><?= e($it['packet_no'] ?: (!empty($it['rough_purchase_no']) ? ('Rough: ' . $it['rough_purchase_no']) : $it['description'])) ?></strong>
+                                            <div class="mt-0.5 d-flex flex-wrap gap-1 align-items-center">
+                                                <?php if ($it['item_type'] === 'rough_packet'): ?>
+                                                    <span class="badge bg-secondary-subtle text-dark border font-mono small" style="font-size: 0.72rem;">🪨 Rough Packet</span>
+                                                <?php endif; ?>
+                                                <?php if (!empty($it['gia_number']) && strpos((string)$it['description'], (string)$it['gia_number']) === false): ?>
+                                                    <span class="badge bg-info-subtle text-info border font-mono small" style="font-size: 0.72rem;">GIA: <?= e($it['gia_number']) ?></span>
+                                                <?php elseif (!empty($it['gia_number'])): ?>
+                                                    <span class="badge bg-info-subtle text-info border font-mono small" style="font-size: 0.72rem;">GIA: <?= e($it['gia_number']) ?></span>
+                                                <?php endif; ?>
+                                                <?php if ($kapanId > 0 && $kapanCode !== ''): ?>
+                                                    <a href="<?= BASE_URL ?>/modules/kapan/view.php?id=<?= $kapanId ?>" class="badge bg-secondary-subtle text-dark border text-decoration-none font-mono small no-print-link" style="font-size: 0.72rem;">
+                                                        કાપન: <?= e($kapanCode) ?>
+                                                    </a>
+                                                <?php endif; ?>
+                                            </div>
+                                        </td>
+                                        <td>
+                                            <span class="text-dark small"><?= e($colorDesc ?: '—') ?></span>
+                                        </td>
+                                        <td class="text-center font-mono small fw-semibold">
+                                            <?= e($clarityVal ?: '—') ?>
+                                        </td>
+                                        <td class="text-center font-mono small">
+                                            <?= e($shapeVal ?: '—') ?>
+                                        </td>
+                                        <td class="text-end font-mono text-dark fw-bold"><?= format_carat($issWt) ?></td>
+                                        <td class="text-end font-mono">
+                                            <?php if ($rateVal > 0): ?>
+                                                <?= $currency === 'USD' ? ('$ ' . number_format($rateVal, 2)) : format_inr($rateVal) ?>
+                                            <?php else: ?>
+                                                <span class="text-muted">—</span>
                                             <?php endif; ?>
-                                        </div>
-                                    </td>
-                                    <td class="text-center font-mono"><?= (int)$it['issued_pcs'] ?> Pcs</td>
-                                    <td class="text-end font-mono text-dark fw-bold"><?= format_carat($issWt) ?></td>
-                                    <td class="text-end font-mono"><?= $askRate > 0 ? format_inr($askRate) : '—' ?></td>
-                                    <td class="text-end font-mono text-primary">
-                                        <?php if ($itSoldPcs > 0 || $itSoldWt > 0): ?>
-                                            <strong><?= format_carat($itSoldWt) ?></strong>
-                                            <small class="d-block text-muted"><?= $itSoldPcs ?> Pcs<?= !empty($it['linked_invoice_no']) ? ' • ' . e($it['linked_invoice_no']) : '' ?></small>
-                                        <?php else: ?>
-                                            <span class="text-muted">—</span>
-                                        <?php endif; ?>
-                                    </td>
-                                    <td class="text-end font-mono text-success">
-                                        <?php if ($itRetPcs > 0 || $itRetWt > 0): ?>
-                                            <strong><?= format_carat($itRetWt) ?></strong>
-                                            <small class="d-block text-muted"><?= $itRetPcs ?> Pcs<?= $kapanCode !== '' ? ' → ' . e($kapanCode) : '' ?></small>
-                                        <?php else: ?>
-                                            <span class="text-muted">—</span>
-                                        <?php endif; ?>
-                                    </td>
-                                    <td class="text-end font-mono fw-bold <?= $itPendWt > 0 ? 'text-danger' : 'text-muted' ?>"><?= format_carat($itPendWt) ?></td>
+                                        </td>
+                                        <td class="text-end font-mono text-success fw-bold">
+                                            <?php if ($lineTotal > 0): ?>
+                                                <?= $currency === 'USD' ? ('$ ' . number_format($lineTotal, 2)) : format_inr($lineTotal) ?>
+                                            <?php else: ?>
+                                                <span class="text-muted">—</span>
+                                            <?php endif; ?>
+                                        </td>
+                                        <td class="text-center font-mono small text-muted">
+                                            <?= $rowRetDate ? format_date($rowRetDate) : '—' ?>
+                                        </td>
+                                        <td class="text-end font-mono text-success">
+                                            <?php if ($itRetPcs > 0 || $itRetWt > 0): ?>
+                                                <strong><?= format_carat($itRetWt) ?></strong>
+                                                <small class="d-block text-muted"><?= $itRetPcs ?> Pcs</small>
+                                            <?php else: ?>
+                                                <span class="text-muted">—</span>
+                                            <?php endif; ?>
+                                        </td>
+                                        <td class="text-center">
+                                            <?php if ($it['status'] === 'returned' || $itPendWt <= 0.0005 || $itPendPcs <= 0): ?>
+                                                <span class="finora-pill finora-pill-green">પૂર્ણ</span>
+                                            <?php elseif ($it['status'] === 'partially_returned' || $itRetWt > 0): ?>
+                                                <span class="finora-pill finora-pill-amber">અંશતઃ પરત</span>
+                                            <?php else: ?>
+                                                <span class="finora-pill finora-pill-rose">બાકી</span>
+                                            <?php endif; ?>
+                                        </td>
+                                        <td class="no-print text-end text-nowrap">
+                                            <?php if ($itPendWt > 0.0005 && !empty($it['polish_stock_id'])): ?>
+                                                <a href="<?= BASE_URL ?>/modules/polish_sales/create.php?jangad_id=<?= $id ?>&jangad_item_id=<?= (int)$it['id'] ?>" class="btn btn-sm btn-primary rounded-pill py-1 px-2.5" style="font-size: 0.74rem;" title="વેચાણ બિલ બનાવો">
+                                                    <?= svg_icon('cart-shopping', 'me-1', 12) ?>વેચાણ
+                                                </a>
+                                                <a href="<?= BASE_URL ?>/modules/jangad/return.php?id=<?= $id ?>" class="btn btn-sm btn-outline-success rounded-pill py-1 px-2" title="પરત જમા">
+                                                    <?= svg_icon('rotate-left', '', 12) ?>
+                                                </a>
+                                            <?php elseif ($itPendWt > 0.0005 && !empty($it['rough_purchase_id'])): ?>
+                                                <a href="<?= BASE_URL ?>/modules/rough_sales/create.php?rough_purchase_id=<?= (int)$it['rough_purchase_id'] ?>" class="btn btn-sm btn-primary rounded-pill py-1 px-2.5" style="font-size: 0.74rem;" title="રફ વેચાણ બિલ બનાવો">
+                                                    <?= svg_icon('cart-shopping', 'me-1', 12) ?>વેચાણ
+                                                </a>
+                                                <a href="<?= BASE_URL ?>/modules/jangad/return.php?id=<?= $id ?>" class="btn btn-sm btn-outline-success rounded-pill py-1 px-2" title="પરત જમા">
+                                                    <?= svg_icon('rotate-left', '', 12) ?>
+                                                </a>
+                                            <?php else: ?>
+                                                <span class="text-muted small">—</span>
+                                            <?php endif; ?>
+                                        </td>
+                                    </tr>
+                                <?php endif; ?>
+                            <?php endforeach; ?>
+                        </tbody>
+                        <tfoot>
+                            <?php if ($isLabGiaVoucher): ?>
+                                <tr class="table-light fw-bold" style="background: #f8fafc; border-top: 2px solid #cbd5e1;">
+                                    <td colspan="2" class="text-end text-dark">કુલ વજન (Total Wt):</td>
+                                    <td class="text-end font-mono text-primary"><?= format_carat($totIssuedWt) ?></td>
+                                    <td colspan="11" class="text-muted small ps-3">GIA લેબોરેટરી સર્ટિફિકેશન જાંગડ</td>
                                     <td class="text-center">
-                                        <?php if ($it['status'] === 'returned' || $itPendWt <= 0.0005 || $itPendPcs <= 0): ?>
+                                        <?php if ($totRetWt >= $totIssuedWt - 0.0005 && $totIssuedWt > 0): ?>
                                             <span class="finora-pill finora-pill-green">પૂર્ણ</span>
-                                        <?php elseif ($it['status'] === 'partially_returned'): ?>
-                                            <span class="finora-pill finora-pill-amber">અંશતઃ</span>
+                                        <?php elseif ($totRetWt > 0): ?>
+                                            <span class="finora-pill finora-pill-amber">અંશતઃ પરત</span>
                                         <?php else: ?>
                                             <span class="finora-pill finora-pill-rose">બાકી</span>
                                         <?php endif; ?>
                                     </td>
-                                    <td class="no-print text-end text-nowrap">
-                                        <?php if ($itPendWt > 0.0005 && $itPendPcs > 0 && !empty($it['polish_stock_id'])): ?>
-                                            <a href="<?= BASE_URL ?>/modules/polish_sales/create.php?jangad_id=<?= $id ?>&jangad_item_id=<?= (int)$it['id'] ?>" class="btn btn-sm btn-primary rounded-pill py-1 px-2.5" style="font-size: 0.74rem;" title="વેચાણ બિલ બનાવો">
-                                                <?= svg_icon('cart-shopping', 'me-1', 12) ?>વેચાણ બિલ
-                                            </a>
-                                            <a href="<?= BASE_URL ?>/modules/jangad/return.php?id=<?= $id ?>" class="btn btn-sm btn-outline-success rounded-pill py-1 px-2" title="પરત જમા">
-                                                <?= svg_icon('rotate-left', '', 12) ?>
-                                            </a>
-                                        <?php else: ?>
-                                            <span class="text-muted small">—</span>
-                                        <?php endif; ?>
+                                    <td></td>
+                                </tr>
+                            <?php else: ?>
+                                <tr class="table-light fw-bold" style="background: #f8fafc; border-top: 2px solid #cbd5e1;">
+                                    <td colspan="5" class="text-end text-dark">કુલ રકમ (Total Summary):</td>
+                                    <td class="text-end font-mono text-primary"><?= format_carat($totIssuedWt) ?></td>
+                                    <td></td>
+                                    <td class="text-end font-mono text-success">
+                                        <?php 
+                                        $totals = [];
+                                        if ($totMemoUsd > 0) $totals[] = '$ ' . number_format($totMemoUsd, 2);
+                                        if ($totMemoInr > 0) $totals[] = format_inr($totMemoInr);
+                                        echo !empty($totals) ? implode(' + ', $totals) : '$ 0.00';
+                                        ?>
                                     </td>
+                                    <td></td>
+                                    <td class="text-end font-mono text-success"><?= format_carat($totRetWt) ?></td>
+                                    <td colspan="2"></td>
                                 </tr>
-                            <?php endforeach; ?>
-                        </tbody>
-                        <?php if ($totMemoValue > 0): ?>
-                            <tfoot>
-                                <tr class="table-light fw-bold">
-                                    <td colspan="4" class="text-end">કુલ અંદાજિત મેમો મૂલ્ય (Estimated Memo Value):</td>
-                                    <td colspan="6" class="font-mono text-success"><?= format_inr($totMemoValue) ?></td>
-                                </tr>
-                            </tfoot>
-                        <?php endif; ?>
+                            <?php endif; ?>
+                        </tfoot>
                     </table>
                 </div>
             <?php elseif (empty($kapanAssignments)): ?>
@@ -508,5 +664,6 @@ $catName = $catTitles[$jangad['category']] ?? strtoupper(str_replace('_', ' ', $
     </div>
 </div>
 
+<script src="<?= BASE_URL ?>/assets/js/i18n.js?v=<?= filemtime(__DIR__ . '/../../assets/js/i18n.js') ?>"></script>
 </body>
 </html>

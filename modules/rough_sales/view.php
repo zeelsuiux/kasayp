@@ -263,15 +263,15 @@ $actionButtons = '
                         <thead class="table-light font-mono small">
                             <tr>
                                 <th>વિગત (Item)</th>
-                                <th class="text-end">વજન (Weight)</th>
+                                <th class="text-end">વજન (Wt)</th>
                                 <th class="text-end">ભાવ / Ct (Rate)</th>
-                                <th class="text-end">કુલ રકમ (Amount)</th>
+                                <th class="text-end">કુલ રકમ (Amt)</th>
                             </tr>
                         </thead>
                         <tbody class="font-mono">
                             <tr>
                                 <td>
-                                    <strong class="text-success">વેચાણ રકમ (Sale Invoice Amount)</strong>
+                                    <strong class="text-success">વેચાણ રકમ (Sale Invoice Amt)</strong>
                                     <small class="text-muted d-block">ગ્રાહક: <?= e($sale['customer_name']) ?></small>
                                 </td>
                                 <td class="text-end"><?= format_carat($saleWeight) ?></td>

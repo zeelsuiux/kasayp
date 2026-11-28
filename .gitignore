@@ -17,3 +17,8 @@ Desktop.ini
 # Temporary files
 *.tmp
 *.bak
+.venv-translator/
+__pycache__/
+*.py[cod]
+scratch/
+storage/

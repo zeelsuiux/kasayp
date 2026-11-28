@@ -9,6 +9,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/../../config/config.php';
 require_once __DIR__ . '/../../config/database.php';
 require_once __DIR__ . '/../../includes/auth.php';
+require_once __DIR__ . '/../../includes/csrf.php';
 require_once __DIR__ . '/../../includes/helpers.php';
 
 require_login();
@@ -30,9 +31,11 @@ if ($kapanId > 0) {
 }
 ?>
 <!DOCTYPE html>
-<html lang="gu">
+<html lang="<?= e(current_ui_language()) ?>">
 <head>
     <meta charset="UTF-8">
+    <meta name="base-url" content="<?= e(BASE_URL) ?>">
+    <meta name="csrf-token" content="<?= e(get_csrf_token()) ?>">
     <title>બારકોડ સ્ટીકર્સ પ્રિન્ટ (Print Barcodes) - <?= APP_NAME ?></title>
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css">
     <link rel="stylesheet" href="<?= BASE_URL ?>/assets/css/diamond.css">
@@ -128,5 +131,6 @@ function changeLabelSize(sizeClass) {
 }
 </script>
 
+<script src="<?= BASE_URL ?>/assets/js/i18n.js?v=<?= filemtime(__DIR__ . '/../../assets/js/i18n.js') ?>"></script>
 </body>
 </html>

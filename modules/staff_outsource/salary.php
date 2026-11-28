@@ -19,7 +19,7 @@ $pdo = getDbConnection();
 $empId = (int)($_GET['emp_id'] ?? 0);
 
 $employees = $pdo->query("SELECT * FROM employees WHERE status = 'active' ORDER BY name ASC")->fetchAll();
-$bankAccounts = $pdo->query("SELECT id, account_name, current_balance FROM bank_accounts WHERE status = 'active'")->fetchAll();
+$bankAccounts = $pdo->query("SELECT id, account_name, current_balance, currency FROM bank_accounts WHERE status = 'active'")->fetchAll();
 
 $selectedEmp = null;
 if ($empId > 0) {
@@ -51,6 +51,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } else {
         try {
             $pdo->beginTransaction();
+
+            // Verify sufficient bank balance before debiting salary
+            $chk = check_bank_account_balance($bankAccId, $amount);
+            if (!$chk['sufficient']) {
+                throw new Exception($chk['message']);
+            }
 
             $stmt = $pdo->prepare("INSERT INTO salary_payments (employee_id, month, year, amount, payment_date, bank_account_id, payment_mode, notes, created_by)
                                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)");
@@ -132,7 +138,7 @@ require_once __DIR__ . '/../../includes/header.php';
 
                     <div class="row g-3 mb-3">
                         <div class="col-md-6">
-                            <label class="form-label small fw-bold text-muted">ચૂકવવાપાત્ર રકમ (Amount INR) *</label>
+                            <label class="form-label small fw-bold text-muted">ચૂકવવાપાત્ર રકમ (Amt INR) *</label>
                             <input type="number" step="0.01" name="amount" class="form-control form-control-lg fw-bold text-primary font-mono" value="<?= (float)($selectedEmp['basic_salary'] ?? 0.00) ?>" required>
                         </div>
                         <div class="col-md-6">
@@ -147,7 +153,8 @@ require_once __DIR__ . '/../../includes/header.php';
                             <select name="bank_account_id" class="form-select" required>
                                 <option value="">ખાતું પસંદ કરો...</option>
                                 <?php foreach ($bankAccounts as $acc): ?>
-                                    <option value="<?= $acc['id'] ?>"><?= e($acc['account_name']) ?> (Bal: <?= format_inr($acc['current_balance']) ?>)</option>
+                                    <?php $accCurr = $acc['currency'] ?? 'INR'; ?>
+                                    <option value="<?= $acc['id'] ?>"><?= e($acc['account_name']) ?> (<?= $accCurr ?> - Bal: <?= ($accCurr === 'USD' ? '$ ' . number_format((float)$acc['current_balance'], 2) : format_inr($acc['current_balance'])) ?>)</option>
                                 <?php endforeach; ?>
                             </select>
                         </div>

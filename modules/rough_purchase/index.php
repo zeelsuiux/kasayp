@@ -58,18 +58,18 @@ foreach ($purchases as $rp) {
 
 <!-- Master Purchases Segmented Tab Bar -->
 <?= render_segmented_tabs([
-    ['url' => BASE_URL . '/modules/rough_purchase/index.php', 'label' => 'Rough ખરીદી (Rough Buy)', 'icon' => 'gem', 'count' => $roughCount, 'active' => true],
-    ['url' => BASE_URL . '/modules/polish_purchase/index.php', 'label' => 'Polish ખરીદી (Polish Buy)', 'icon' => 'shapes', 'count' => $polishCount],
+    ['url' => BASE_URL . '/modules/rough_purchase/index.php', 'label' => 'રફ ખરીદી', 'icon' => 'gem', 'count' => $roughCount, 'active' => true],
+    ['url' => BASE_URL . '/modules/polish_purchase/index.php', 'label' => 'પોલિશ ખરીદી', 'icon' => 'shapes', 'count' => $polishCount],
 ]) ?>
 
 <!-- Standardized Enterprise Page Header -->
 <?= render_page_header(
-    'Rough ખરીદી રજિસ્ટર (Rough Diamond Purchases)',
+    'રફ ખરીદી રજિસ્ટર',
     '',
     'gem',
-    '<a href="' . BASE_URL . '/modules/rough_purchase/import.php" class="btn btn-outline-success px-3 shadow-sm">' . svg_icon('file-excel', 'me-1') . 'બલ્ક આયાત (Excel Import)</a>' .
+    '<a href="' . BASE_URL . '/modules/rough_purchase/import.php" class="btn btn-outline-success px-3 shadow-sm">' . svg_icon('file-excel', 'me-1') . 'Excel Import</a>' .
     '<a href="' . BASE_URL . '/modules/reports/export.php?type=rough_purchase' . (!empty($_SERVER['QUERY_STRING']) ? '&' . htmlspecialchars($_SERVER['QUERY_STRING']) : '') . '" class="btn btn-outline-secondary px-3 shadow-sm">' . svg_icon('file-arrow-down', 'me-1') . 'Export</a>' .
-    '<a href="' . BASE_URL . '/modules/rough_purchase/create.php" class="btn btn-primary px-3 shadow-sm">' . svg_icon('plus', 'me-1') . 'નવી Rough ખરીદી</a>'
+    '<a href="' . BASE_URL . '/modules/rough_purchase/create.php" class="btn btn-primary px-3 shadow-sm">' . svg_icon('plus', 'me-1') . 'નવી રફ ખરીદી</a>'
 ) ?>
 
 <!-- Donezo Metric Stat Cards -->
@@ -138,6 +138,13 @@ foreach ($purchases as $rp) {
                                 <td>
                                     <div class="fw-bold text-dark font-mono"><?= e($p['purchase_no']) ?></div>
                                     <small class="text-muted"><?= svg_icon('calendar', 'me-1') ?><?= format_date($p['purchase_date']) ?></small>
+                                    <?php if (!empty($p['color_tag'])): ?>
+                                        <div class="mt-0.5">
+                                            <span class="badge bg-warning-subtle text-warning-emphasis border py-0 px-1.5" style="font-size: 0.68rem;" title="<?= e($p['color_description'] ?? '') ?>">
+                                                <?= svg_icon('palette', 'me-0.5', 10) ?><?= e($p['color_tag']) ?>
+                                            </span>
+                                        </div>
+                                    <?php endif; ?>
                                 </td>
                                 <td>
                                     <a href="<?= BASE_URL ?>/modules/parties/view.php?id=<?= $p['party_id'] ?>&tab=rough" class="fw-semibold text-primary text-decoration-none text-truncate d-inline-block" style="max-width: 140px;" title="પાર્ટી ખાતાવહી (Rough Purchase Ledger) જુઓ">

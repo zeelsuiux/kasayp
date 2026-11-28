@@ -56,10 +56,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 ?>
 <!DOCTYPE html>
-<html lang="gu">
+<html lang="<?= e(current_ui_language()) ?>">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="base-url" content="<?= e(BASE_URL) ?>">
+    <meta name="csrf-token" content="<?= e(get_csrf_token()) ?>">
     <title>પાસવર્ડ બદલો (Change Password) | <?= APP_NAME ?></title>
     
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -170,5 +172,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     </form>
 </div>
 
+<script src="<?= BASE_URL ?>/assets/js/i18n.js?v=<?= filemtime(__DIR__ . '/assets/js/i18n.js') ?>"></script>
 </body>
 </html>

@@ -22,7 +22,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
     $stockId = (int)($_POST['stock_id'] ?? 0);
     $labPartyId = (int)($_POST['lab_party_id'] ?? 0);
     $issueDate = $_POST['issue_date'] ?? date('Y-m-d');
-    $expectedDate = !empty($_POST['expected_return_date']) ? $_POST['expected_return_date'] : date('Y-m-d', strtotime('+15 days'));
     $serviceType = trim($_POST['service_type'] ?? 'Full Diamond Dossier');
     $docketNo = trim($_POST['docket_no'] ?? '');
     $notes = trim($_POST['notes'] ?? '');
@@ -43,11 +42,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
 
             // 1. Create GIA Jangad Voucher
             $vStmt = $pdo->prepare("
-                INSERT INTO jangad_vouchers (jangad_no, voucher_type, category, party_id, issue_date, expected_return_date, total_pcs, total_weight, status, remarks, created_by)
-                VALUES (?, 'issue', 'lab_gia', ?, ?, ?, ?, ?, 'issued', ?, ?)
+                INSERT INTO jangad_vouchers (jangad_no, voucher_type, category, party_id, issue_date, total_pcs, total_weight, status, remarks, created_by)
+                VALUES (?, 'issue', 'lab_gia', ?, ?, ?, ?, 'issued', ?, ?)
             ");
             $remarksFull = "GIA Service: $serviceType | Docket: $docketNo | " . $notes;
-            $vStmt->execute([$jangadNo, $labPartyId, $issueDate, $expectedDate, $pcs, $wt, $remarksFull, $user['id']]);
+            $vStmt->execute([$jangadNo, $labPartyId, $issueDate, $pcs, $wt, $remarksFull, $user['id']]);
             $jangadId = (int)$pdo->lastInsertId();
 
             // 2. Create Jangad Item
@@ -130,6 +129,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
 
                 // If GIA Lab fee paid from bank account, record debit
                 if ($certFee > 0 && $bankAccId) {
+                    $chk = check_bank_account_balance($bankAccId, $certFee);
+                    if (!$chk['sufficient']) {
+                        throw new Exception($chk['message']);
+                    }
                     $pdo->prepare("UPDATE bank_accounts SET current_balance = current_balance - ? WHERE id = ?")->execute([$certFee, $bankAccId]);
                     $pdo->prepare("
                         INSERT INTO account_transactions (bank_account_id, type, amount, related_type, reference_no, transaction_date, notes, created_by)
@@ -194,7 +197,7 @@ $availableForGia = $pdo->query("
 ")->fetchAll();
 
 $giaLabs = $pdo->query("SELECT id, party_name, city FROM parties WHERE party_type = 'lab_gia' ORDER BY party_name ASC")->fetchAll();
-$bankAccounts = $pdo->query("SELECT id, account_name, current_balance FROM bank_accounts WHERE status = 'active'")->fetchAll();
+$bankAccounts = $pdo->query("SELECT id, account_name, current_balance, currency FROM bank_accounts WHERE status = 'active'")->fetchAll();
 ?>
 
 <!-- Master Inventory Segmented Tab Bar -->
@@ -452,13 +455,9 @@ $bankAccounts = $pdo->query("SELECT id, account_name, current_balance FROM bank_
                     </div>
 
                     <div class="row g-2 mb-3">
-                        <div class="col-6">
+                        <div class="col-12">
                             <label class="form-label small fw-bold text-muted">મોકલ્યા તારીખ *</label>
                             <input type="date" name="issue_date" class="form-control" value="<?= date('Y-m-d') ?>" required>
-                        </div>
-                        <div class="col-6">
-                            <label class="form-label small fw-bold text-muted">અપેક્ષિત પરત તારીખ</label>
-                            <input type="date" name="expected_return_date" class="form-control" value="<?= date('Y-m-d', strtotime('+15 days')) ?>">
                         </div>
                     </div>
 
@@ -591,7 +590,8 @@ $bankAccounts = $pdo->query("SELECT id, account_name, current_balance FROM bank_
                         <select name="bank_account_id" class="form-select">
                             <option value="">ખાતું પસંદ કરો...</option>
                             <?php foreach ($bankAccounts as $acc): ?>
-                                <option value="<?= $acc['id'] ?>"><?= e($acc['account_name']) ?> (Bal: <?= format_inr($acc['current_balance']) ?>)</option>
+                                <?php $accCurr = $acc['currency'] ?? 'INR'; ?>
+                                <option value="<?= $acc['id'] ?>"><?= e($acc['account_name']) ?> (<?= $accCurr ?> - Bal: <?= ($accCurr === 'USD' ? '$ ' . number_format((float)$acc['current_balance'], 2) : format_inr($acc['current_balance'])) ?>)</option>
                             <?php endforeach; ?>
                         </select>
                     </div>

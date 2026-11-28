@@ -42,7 +42,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $partyId    = (int)($_POST['party_id'] ?? 0);
     $brokerId   = !empty($_POST['broker_id']) ? (int)$_POST['broker_id'] : null;
     $issueDate  = $_POST['issue_date'] ?? date('Y-m-d');
-    $returnDate = !empty($_POST['expected_return_date']) ? $_POST['expected_return_date'] : null;
     $issuePcs   = (int)($_POST['issue_pcs'] ?? 1);
     $issueWeight = (float)($_POST['issue_weight'] ?? 0.000);
     $remarks    = trim($_POST['remarks'] ?? '');
@@ -61,14 +60,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             // 1. Create Jangad Voucher
             $jStmt = $pdo->prepare("INSERT INTO jangad_vouchers (
                 jangad_no, voucher_type, category, party_id, broker_id, issue_date,
-                expected_return_date, total_pcs, total_weight, pending_weight, status, remarks, created_by
+                total_pcs, total_weight, pending_weight, status, remarks, created_by
             ) VALUES (
                 ?, 'issue', 'memo_broker', ?, ?, ?,
-                ?, ?, ?, ?, 'issued', ?, ?
+                ?, ?, ?, 'issued', ?, ?
             )");
             $jStmt->execute([
                 $jangadNo, $partyId, $brokerId, $issueDate,
-                $returnDate, $issuePcs, $issueWeight, $issueWeight, $remarks, $user['id']
+                $issuePcs, $issueWeight, $issueWeight, $remarks, $user['id']
             ]);
             $jangadId = (int)$pdo->lastInsertId();
 
@@ -148,19 +147,15 @@ require_once __DIR__ . '/../../includes/header.php';
                     <?= csrf_field() ?>
 
                     <div class="row g-3 mb-3">
-                        <div class="col-md-3">
+                        <div class="col-md-4">
                             <label class="form-label small fw-bold text-muted">Jangad નંબર *</label>
                             <input type="text" name="jangad_no" class="form-control fw-bold" value="<?= e($defaultJangadNo) ?>" required>
                         </div>
-                        <div class="col-md-3">
+                        <div class="col-md-4">
                             <label class="form-label small fw-bold text-muted">ઇસ્યુ તારીખ *</label>
                             <input type="date" name="issue_date" class="form-control" value="<?= date('Y-m-d') ?>" required>
                         </div>
-                        <div class="col-md-3">
-                            <label class="form-label small fw-bold text-muted">અપેક્ષિત પરત તારીખ (Expected Return)</label>
-                            <input type="date" name="expected_return_date" class="form-control" value="<?= date('Y-m-d', strtotime('+7 days')) ?>">
-                        </div>
-                        <div class="col-md-3">
+                        <div class="col-md-4">
                             <label class="form-label small fw-bold text-muted">દલાલ (Broker)</label>
                             <select name="broker_id" class="form-select">
                                 <option value="">કોઈ દલાલ નથી</option>
@@ -173,7 +168,7 @@ require_once __DIR__ . '/../../includes/header.php';
 
                     <div class="row g-3 mb-3">
                         <div class="col-md-6">
-                            <label class="form-label small fw-bold text-muted">પાર્ટીનું નામ (Customer / Party Name) *</label>
+                            <label class="form-label small fw-bold text-muted">પાર્ટીનું નામ (Customer / Party) *</label>
                             <select name="party_id" class="form-select fw-semibold" required>
                                 <option value="">પાર્ટી પસંદ કરો...</option>
                                 <?php foreach ($parties as $pt): ?>
@@ -196,7 +191,7 @@ require_once __DIR__ . '/../../includes/header.php';
                                 <input type="number" name="issue_pcs" id="issue_pcs" class="form-control fw-bold" value="1" min="1" max="<?= (int)$stock['available_pcs'] ?>" required oninput="calcPartialBalance()">
                             </div>
                             <div class="col-md-3">
-                                <label class="form-label small fw-bold text-dark">ઇસ્યુ વજન (Issue Weight Ct) *</label>
+                                <label class="form-label small fw-bold text-dark">ઇસ્યુ વજન (Issue Wt Ct) *</label>
                                 <input type="number" step="0.01" name="issue_weight" id="issue_weight" class="form-control fw-bold text-danger" placeholder="0.00" required oninput="calcPartialBalance()">
                             </div>
                             <div class="col-md-3">

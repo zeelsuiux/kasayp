@@ -136,11 +136,11 @@ $dueReceivableCount = (int)$pdo->query("SELECT (SELECT COUNT(*) FROM rough_sales
                                 </td>
                             </tr>
                             <tr>
-                                <td><?= svg_icon('percent', 'text-warning me-2') ?>દલાલી ચૂકવવાની બાકી (Brokerage):</td>
+                                <td><?= svg_icon('percent', 'text-warning me-2') ?>દલાલી ચૂકવવાની બાકી:</td>
                                 <td class="text-end fw-bold text-danger font-mono"><?= format_inr($brokeragePayable) ?></td>
                             </tr>
                             <tr>
-                                <td><?= svg_icon('industry', 'text-secondary me-2') ?>Galaxy, LS અને કારખાનું Outsource:</td>
+                                <td><?= svg_icon('industry', 'text-secondary me-2') ?>જોબવર્ક / આઉટસોર્સ બાકી:</td>
                                 <td class="text-end fw-bold text-danger font-mono"><?= format_inr($outsourcePayable) ?></td>
                             </tr>
                             <tr class="table-light">
@@ -158,7 +158,7 @@ $dueReceivableCount = (int)$pdo->query("SELECT (SELECT COUNT(*) FROM rough_sales
             </div>
             <div class="card-footer bg-light text-end py-2">
                 <a href="<?= BASE_URL ?>/modules/finance/schedule.php" class="btn btn-sm btn-outline-danger">
-                    <?= svg_icon('arrow-trend-down', 'me-1') ?>ચુકવણી Schedule જુઓ →
+                    <?= svg_icon('arrow-trend-down', 'me-1') ?>ચુકવણી શિડ્યુલ જુઓ →
                 </a>
             </div>
         </div>
@@ -168,7 +168,7 @@ $dueReceivableCount = (int)$pdo->query("SELECT (SELECT COUNT(*) FROM rough_sales
     <div class="col-12 col-lg-6">
         <div class="card-erp h-100">
             <div class="card-header bg-white d-flex justify-content-between align-items-center">
-                <span class="text-success fw-bold"><?= svg_icon('arrow-trend-up', 'me-2') ?>વસૂલવાપાત્ર હિસાબની વિગત (Receivables Breakdown)</span>
+                <span class="text-success fw-bold"><?= svg_icon('arrow-trend-up', 'me-2') ?>લેણી રકમ હિસાબ વિગત</span>
                 <div class="d-flex align-items-center gap-1">
                     <?php if ($totalReceivableUsd > 0): ?>
                         <span class="badge bg-success-subtle text-success border"><span class="stand-dollar-dot"></span> $<?= number_format($totalReceivableUsd, 2) ?></span>
@@ -181,7 +181,7 @@ $dueReceivableCount = (int)$pdo->query("SELECT (SELECT COUNT(*) FROM rough_sales
                     <table class="table table-diamond mb-0">
                         <tbody>
                             <tr>
-                                <td><?= svg_icon('shapes', 'text-primary me-2') ?>Rough વેચાણના લેણાં (Rough Sales):</td>
+                                <td><?= svg_icon('shapes', 'text-primary me-2') ?>રફ વેચાણ લેણાં:</td>
                                 <td class="text-end font-mono">
                                     <span class="fw-bold text-success"><?= format_inr($roughReceivableInr) ?></span>
                                     <?php if ($roughReceivableUsd > 0): ?>
@@ -190,7 +190,7 @@ $dueReceivableCount = (int)$pdo->query("SELECT (SELECT COUNT(*) FROM rough_sales
                                 </td>
                             </tr>
                             <tr>
-                                <td><?= svg_icon('gem', 'text-emerald me-2') ?>Polish વેચાણના લેણાં (Polish Sales):</td>
+                                <td><?= svg_icon('gem', 'text-emerald me-2') ?>પોલિશ વેચાણ લેણાં:</td>
                                 <td class="text-end font-mono">
                                     <span class="fw-bold text-success"><?= format_inr($polishReceivableInr) ?></span>
                                     <?php if ($polishReceivableUsd > 0): ?>
@@ -213,7 +213,7 @@ $dueReceivableCount = (int)$pdo->query("SELECT (SELECT COUNT(*) FROM rough_sales
             </div>
             <div class="card-footer bg-light text-end py-2">
                 <a href="<?= BASE_URL ?>/modules/finance/receivables.php" class="btn btn-sm btn-outline-success">
-                    <?= svg_icon('arrow-trend-up', 'me-1') ?>વસૂલાત Schedule જુઓ →
+                    <?= svg_icon('arrow-trend-up', 'me-1') ?>વસૂલાત શિડ્યુલ જુઓ →
                 </a>
             </div>
         </div>

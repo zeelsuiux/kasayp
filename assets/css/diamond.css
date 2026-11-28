@@ -1,41 +1,46 @@
 /* ==========================================================================
-   KASYAP DIAMOND ERP — ENTERPRISE DEEP NAVY & GOLD THEME
-   Clean Light Canvas • Deep Navy Structure • Warm Gold Accents • 100% Crisp SVG
+   KASYAP DIAMOND ERP — MODERN LUMINOUS SAAS THEME (ZENDENTA INITIATIVE)
+   Ultra-Clean Canvas • Vibrant Royal Blue • Soft Semantic Capsule Pills • Crisp Borders
    ========================================================================== */
 
 :root {
-    /* Brand Navy Hierarchy */
+    /* Brand Hierarchy (Modern SaaS Charcoal & Slate) */
     --brand-navy: #0f172a;
-    --brand-navy-dark: #090d16;
+    --brand-navy-dark: #020617;
     --brand-navy-surface: #1e293b;
     --brand-navy-light: #334155;
 
-    /* Primary Accent Palette (Diamond Sapphire Blue) */
-    --brand-primary: #1e3a8a;
-    --brand-primary-hover: #1e40af;
+    /* Primary Accent Palette (Executive Blue Gradient & Royal Sapphire) */
+    --brand-primary: #2563eb;
+    --brand-primary-hover: #1d4ed8;
+    --brand-primary-dark: #1e40af;
     --brand-primary-soft: #eff6ff;
-    --brand-gradient: linear-gradient(135deg, #0f172a 0%, #1e3a8a 100%);
-    --brand-glow: rgba(30, 58, 138, 0.22);
+    --brand-primary-border: #bfdbfe;
+    --brand-gradient: linear-gradient(135deg, #1e40af 0%, #2563eb 55%, #3b82f6 100%);
+    --brand-gradient-hover: linear-gradient(135deg, #1e3a8a 0%, #1d4ed8 55%, #2563eb 100%);
+    --brand-hero-gradient: linear-gradient(135deg, #1e3a8a 0%, #2563eb 50%, #60a5fa 100%);
+    --brand-glow: rgba(37, 99, 235, 0.28);
 
-    /* Gold / Amber Accents (Luxury Diamond & Jewelry Heritage) */
-    --brand-gold: #d97706;
-    --brand-gold-hover: #b45309;
+    /* Amber / Accent Tones (Refined Modern Tone) */
+    --brand-gold: #f59e0b;
+    --brand-gold-hover: #d97706;
     --brand-gold-soft: #fef3c7;
     --brand-gold-border: #fde68a;
-    --brand-gold-gradient: linear-gradient(135deg, #d97706 0%, #f59e0b 100%);
+    --brand-gold-gradient: linear-gradient(135deg, #fbbf24 0%, #f59e0b 100%);
 
-    /* Functional Semantic Tones */
+    /* Functional Semantic Tones (Zendenta Palette) */
     --accent-mint: #10b981;
     --accent-emerald: #059669;
     --accent-amber: #f59e0b;
     --accent-rose: #ef4444;
     --accent-indigo: #6366f1;
+    --accent-purple: #8b5cf6;
 
-    /* Canvas & Surfaces */
-    --bg-canvas: #f4f7fb;
+    /* Canvas & Surfaces (Crisp Luminous SaaS Canvas with Soft Floating Contrast) */
+    --bg-canvas: #f0f3f8;
     --bg-surface: #ffffff;
     --bg-surface-subtle: #f8fafc;
-    --border-color: #e2e8f0;
+    --border-color: #edf2f7;
     --border-subtle: #f1f5f9;
 
     /* Typography Colors */
@@ -43,13 +48,13 @@
     --text-body: #334155;
     --text-muted: #64748b;
 
-    /* Sidebar Tokens (Wider 256px to fully accommodate Gujarati script) */
+    /* Sidebar Tokens (Zendenta Rounded Capsule Structure) */
     --sidebar-w: 256px;
     --sidebar-bg: #ffffff;
     --sidebar-border: #e2e8f0;
     --sidebar-text: #475569;
     --sidebar-active-bg: #eff6ff;
-    --sidebar-active-text: #0f172a;
+    --sidebar-active-text: #2563eb;
 
     /* Unified Fonts (Noto Sans Gujarati as First Citizen) */
     --font-primary: 'Noto Sans Gujarati', 'Poppins', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
@@ -58,26 +63,28 @@
     --bs-font-sans-serif: var(--font-primary);
     --bs-font-monospace: var(--font-mono);
 
-    /* Standardized Radii (8-12px Clean Enterprise Cards) */
+    /* Standardized Radii (Modern Fintech Rounded Curves 18-24px) */
     --radius-xs: 6px;
     --radius-sm: 8px;
-    --radius-md: 10px;
-    --radius-lg: 12px;
-    --radius-xl: 16px;
+    --radius-md: 12px;
+    --radius-lg: 18px;
+    --radius-xl: 22px;
+    --radius-card: 22px;
     --radius-pill: 9999px;
 
     --shadow-subtle: 0 1px 3px 0 rgba(15, 23, 42, 0.04);
-    --shadow-card: 0 2px 8px -1px rgba(15, 23, 42, 0.06);
-    --shadow-elevated: 0 8px 24px -4px rgba(15, 23, 42, 0.08);
-    --shadow-hover: 0 10px 24px -4px rgba(30, 58, 138, 0.12);
+    --shadow-card: 0 4px 20px -2px rgba(15, 23, 42, 0.04), 0 2px 6px -1px rgba(15, 23, 42, 0.02);
+    --shadow-elevated: 0 10px 30px -4px rgba(15, 23, 42, 0.08);
+    --shadow-hover: 0 12px 28px -4px rgba(37, 99, 235, 0.22);
+    --shadow-blue-glow: 0 8px 24px -4px rgba(37, 99, 235, 0.32);
 
     /* Bootstrap 5 Overrides */
-    --bs-primary: #1e3a8a;
-    --bs-primary-rgb: 30, 58, 138;
+    --bs-primary: #2563eb;
+    --bs-primary-rgb: 37, 99, 235;
     --bs-primary-border-subtle: #bfdbfe;
     --bs-primary-bg-subtle: #eff6ff;
-    --bs-link-color: #1e40af;
-    --bs-link-hover-color: #1e3a8a;
+    --bs-link-color: #2563eb;
+    --bs-link-hover-color: #1d4ed8;
     --bs-border-color: #e2e8f0;
 }
 
@@ -206,7 +213,7 @@ td.number-cell,
     width: 100%;
     max-width: 100%;
     min-width: 0;
-    padding: 8px 24px 28px 24px !important;
+    padding: 14px 22px 28px 22px !important;
     box-sizing: border-box;
 }
 
@@ -305,19 +312,19 @@ footer.app-footer {
 }
 
 #sidebar-wrapper .nav-link.active {
-    color: #1d4ed8 !important;
-    background: #ebf4ff !important;
-    font-weight: 700;
-    border-left: 3.5px solid #2563eb !important;
-    border-top-left-radius: 4px !important;
-    border-bottom-left-radius: 4px !important;
+    background: var(--brand-gradient) !important;
+    color: #ffffff !important;
+    font-weight: 600 !important;
+    border: none !important;
+    border-radius: 12px !important;
+    box-shadow: 0 4px 14px rgba(37, 99, 235, 0.28) !important;
 }
 
 #sidebar-wrapper .nav-link .erp-svg-icon {
     width: 18px;
     height: 18px;
     color: #64748b;
-    transition: color 0.16s ease;
+    transition: all 0.16s ease;
 }
 
 #sidebar-wrapper .nav-link:hover .erp-svg-icon {
@@ -325,7 +332,7 @@ footer.app-footer {
 }
 
 #sidebar-wrapper .nav-link.active .erp-svg-icon {
-    color: #2563eb !important;
+    color: #ffffff !important;
 }
 
 .sidebar-nav-item-wrap {
@@ -699,54 +706,116 @@ footer.app-footer {
    Finora Pastel Metric KPI Cards (.stat-card-finora)
    -------------------------------------------------------------------------- */
 .stat-card-finora {
-    border-radius: 14px !important;
-    padding: 13px 15px !important;
-    transition: transform 0.2s ease, box-shadow 0.2s ease;
+    border-radius: 20px !important;
+    padding: 16px 18px !important;
+    transition: transform 0.22s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.22s cubic-bezier(0.16, 1, 0.3, 1);
     position: relative;
     overflow: hidden;
-    box-shadow: var(--shadow-card);
+    box-shadow: 0 4px 20px -2px rgba(15, 23, 42, 0.04), 0 2px 6px -1px rgba(15, 23, 42, 0.02) !important;
+    border: 1px solid #edf2f7 !important;
+    background: #ffffff !important;
 }
 
 .stat-card-finora:hover {
-    transform: translateY(-2px);
-    box-shadow: var(--shadow-elevated);
+    transform: translateY(-3px);
+    box-shadow: 0 10px 28px -4px rgba(15, 23, 42, 0.08) !important;
+}
+
+/* Vibrant Blue Gradient Hero Card (Fintech Highlight Card) */
+.stat-card-finora.kpi-hero-blue,
+.stat-card-gradient-blue,
+.kpi-tone-hero {
+    background: linear-gradient(135deg, #1e3a8a 0%, #2563eb 55%, #3b82f6 100%) !important;
+    border: none !important;
+    color: #ffffff !important;
+    box-shadow: 0 12px 30px -4px rgba(37, 99, 235, 0.38) !important;
+}
+
+.stat-card-finora.kpi-hero-blue:hover,
+.stat-card-gradient-blue:hover,
+.kpi-tone-hero:hover {
+    transform: translateY(-3px);
+    box-shadow: 0 16px 36px -4px rgba(37, 99, 235, 0.48) !important;
+}
+
+.stat-card-finora.kpi-hero-blue .kpi-label,
+.stat-card-gradient-blue .kpi-label,
+.kpi-tone-hero .kpi-label {
+    color: rgba(255, 255, 255, 0.88) !important;
+    font-weight: 500 !important;
+}
+
+.stat-card-finora.kpi-hero-blue .kpi-value,
+.stat-card-gradient-blue .kpi-value,
+.kpi-tone-hero .kpi-value {
+    color: #ffffff !important;
+    font-weight: 700 !important;
+}
+
+.stat-card-finora.kpi-hero-blue .kpi-icon-tile,
+.stat-card-gradient-blue .kpi-icon-tile,
+.kpi-tone-hero .kpi-icon-tile {
+    background: rgba(255, 255, 255, 0.22) !important;
+    color: #ffffff !important;
+    backdrop-filter: blur(8px) !important;
+}
+
+.stat-card-finora.kpi-hero-blue .kpi-arrow-wrap,
+.stat-card-gradient-blue .kpi-arrow-wrap,
+.kpi-tone-hero .kpi-arrow-wrap {
+    color: rgba(255, 255, 255, 0.8) !important;
+}
+
+.stat-card-finora.kpi-hero-blue .finora-pill,
+.stat-card-gradient-blue .finora-pill,
+.kpi-tone-hero .finora-pill {
+    background: rgba(255, 255, 255, 0.22) !important;
+    color: #ffffff !important;
+    border: 1px solid rgba(255, 255, 255, 0.35) !important;
+}
+
+.stat-card-finora.kpi-hero-blue .kpi-subtext,
+.stat-card-gradient-blue .kpi-subtext,
+.kpi-tone-hero .kpi-subtext {
+    color: rgba(255, 255, 255, 0.85) !important;
 }
 
 .kpi-active-ring {
-    border-width: 2px !important;
-    box-shadow: 0 0 0 3px rgba(30, 58, 138, 0.16) !important;
+    border-width: 1.5px !important;
+    border-color: #2563eb !important;
+    box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.14) !important;
     transform: translateY(-2px);
 }
 
 .kpi-tone-blue {
-    background: linear-gradient(145deg, #eef5ff 0%, #ffffff 100%);
-    border: 1px solid #dce8fa;
+    background: #ffffff !important;
+    border: 1px solid #edf2f7 !important;
 }
 
 .kpi-tone-green {
-    background: linear-gradient(145deg, #edfbf4 0%, #ffffff 100%);
-    border: 1px solid #d2f2e1;
+    background: #ffffff !important;
+    border: 1px solid #edf2f7 !important;
 }
 
 .kpi-tone-amber {
-    background: linear-gradient(145deg, #fffaf0 0%, #ffffff 100%);
-    border: 1px solid #fdecc3;
+    background: #ffffff !important;
+    border: 1px solid #edf2f7 !important;
 }
 
 .kpi-tone-rose {
-    background: linear-gradient(145deg, #fff3f4 0%, #ffffff 100%);
-    border: 1px solid #fedfe3;
+    background: #ffffff !important;
+    border: 1px solid #edf2f7 !important;
 }
 
 .kpi-tone-purple {
-    background: linear-gradient(145deg, #f8f5ff 0%, #ffffff 100%);
-    border: 1px solid #ede8fe;
+    background: #ffffff !important;
+    border: 1px solid #edf2f7 !important;
 }
 
 .kpi-icon-tile {
-    width: 36px;
-    height: 36px;
-    border-radius: 10px;
+    width: 38px;
+    height: 38px;
+    border-radius: 12px;
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -771,14 +840,15 @@ footer.app-footer {
 }
 
 .kpi-label {
-    font-size: 0.83rem;
-    font-weight: 500;
+    font-size: 0.82rem;
+    font-weight: 600;
     color: #64748b;
-    margin-bottom: 3px;
+    margin-bottom: 4px;
+    letter-spacing: 0.01em;
 }
 
 .kpi-value {
-    font-size: 1.48rem;
+    font-size: 1.55rem;
     font-weight: 700;
     color: #0f172a;
     line-height: 1.2;
@@ -795,45 +865,51 @@ footer.app-footer {
 .finora-pill {
     display: inline-flex;
     align-items: center;
-    gap: 4px;
-    padding: 3px 10px;
+    gap: 5px;
+    padding: 3.5px 11px;
     border-radius: var(--radius-pill);
-    font-size: 0.75rem;
+    font-size: 0.74rem;
     font-weight: 600;
     line-height: 1.25;
     white-space: nowrap;
+    letter-spacing: 0.01em;
+    transition: all 0.15s ease;
 }
 
-.finora-pill-blue   { background: #e0f2fe; color: #0369a1; }
-.finora-pill-green  { background: #dcfce7; color: #15803d; }
-.finora-pill-amber  { background: #fef3c7; color: #b45309; }
-.finora-pill-rose   { background: #fee2e2; color: #b91c1c; }
-.finora-pill-purple { background: #f3e8ff; color: #7e22ce; }
-.finora-pill-slate  { background: #f1f5f9; color: #475569; }
+.finora-pill-blue   { background: #eff6ff; color: #2563eb; border: 1px solid #bfdbfe; }
+.finora-pill-green  { background: #dcfce7; color: #15803d; border: 1px solid #bbf7d0; }
+.finora-pill-amber  { background: #fef3c7; color: #b45309; border: 1px solid #fde68a; }
+.finora-pill-rose   { background: #fee2e2; color: #b91c1c; border: 1px solid #fecaca; }
+.finora-pill-purple { background: #ede9fe; color: #6d28d9; border: 1px solid #ddd6fe; }
+.finora-pill-slate  { background: #f1f5f9; color: #475569; border: 1px solid #e2e8f0; }
 
 /* --------------------------------------------------------------------------
-   Unified Finora Card Architecture (Covers .card-erp, .card-donezo, .erp-form-card)
+   Unified Finora Card Architecture (Covers .card-erp, .card-donezo, .erp-form-card, .table-card)
    -------------------------------------------------------------------------- */
 .card-erp,
 .card-donezo,
 .erp-form-card,
 .erp-filter-card,
+.erp-card-table,
+.table-card,
 .finora-card,
 .stat-card {
     background: #ffffff !important;
-    border: 1px solid var(--border-color) !important;
-    border-radius: var(--radius-lg) !important;
-    box-shadow: var(--shadow-card) !important;
-    transition: border-color 0.2s ease, box-shadow 0.2s ease;
+    border: 1px solid #edf2f7 !important;
+    border-radius: 20px !important;
+    box-shadow: 0 4px 20px -2px rgba(15, 23, 42, 0.04), 0 2px 6px -1px rgba(15, 23, 42, 0.02) !important;
+    transition: border-color 0.2s ease, box-shadow 0.2s ease, transform 0.2s ease !important;
     overflow: visible !important;
 }
 
 .card-erp:hover,
 .card-donezo:hover,
 .erp-form-card:hover,
+.erp-card-table:hover,
+.table-card:hover,
 .finora-card:hover {
     border-color: #dbe4f0 !important;
-    box-shadow: var(--shadow-elevated) !important;
+    box-shadow: 0 8px 24px -2px rgba(15, 23, 42, 0.07) !important;
 }
 
 .card-erp .card-header,
@@ -842,7 +918,7 @@ footer.app-footer {
 .finora-card-header {
     background: transparent !important;
     border-bottom: 1px solid var(--border-subtle) !important;
-    padding: 15px 20px !important;
+    padding: 16px 22px !important;
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -1035,17 +1111,17 @@ footer.app-footer {
 .nav-segmented-tabs {
     background: #ffffff !important;
     border: 1px solid var(--border-color) !important;
-    border-radius: 14px !important;
-    padding: 5px !important;
+    border-radius: 9999px !important;
+    padding: 5px 8px !important;
     display: flex !important;
     align-items: center !important;
     flex-wrap: nowrap !important;
     overflow-x: auto !important;
     overflow-y: hidden !important;
     -webkit-overflow-scrolling: touch;
-    gap: 5px !important;
-    margin-bottom: 1rem !important;
-    box-shadow: var(--shadow-subtle) !important;
+    gap: 4px !important;
+    margin-bottom: 1.25rem !important;
+    box-shadow: 0 2px 10px rgba(15, 23, 42, 0.03) !important;
     max-width: 100% !important;
     scrollbar-width: none !important;
     -ms-overflow-style: none !important;
@@ -1075,14 +1151,14 @@ footer.app-footer {
     display: inline-flex !important;
     align-items: center !important;
     gap: 7px !important;
-    padding: 7px 14px !important;
+    padding: 7px 18px !important;
     font-size: 0.84rem !important;
     font-weight: 500 !important;
     color: #64748b !important;
     background: transparent !important;
     border: none !important;
-    border-radius: 10px !important;
-    transition: all 0.16s ease !important;
+    border-radius: 9999px !important;
+    transition: all 0.18s ease !important;
     white-space: nowrap !important;
     text-decoration: none !important;
     flex-shrink: 0 !important;
@@ -1093,16 +1169,17 @@ footer.app-footer {
 .nav-pills .nav-link:hover,
 .nav-segment-item:hover {
     color: #0f172a !important;
-    background: #f8fafc !important;
+    background: #f1f5f9 !important;
 }
 
 .nav-tabs .nav-link.active,
 .erp-nav-tabs .nav-link.active,
 .nav-pills .nav-link.active,
 .nav-segment-item.active {
-    color: #2563eb !important;
-    background: #ebf4ff !important;
+    color: #ffffff !important;
+    background: var(--brand-gradient) !important;
     font-weight: 600 !important;
+    box-shadow: 0 4px 14px rgba(37, 99, 235, 0.32) !important;
 }
 
 /* --------------------------------------------------------------------------
@@ -1148,6 +1225,14 @@ footer.app-footer {
     scrollbar-color: #cbd5e1 #f8fafc;
 }
 
+.table thead th,
+.table-bordered thead th,
+.table-voucher thead th,
+#polishJangadTable thead th {
+    white-space: nowrap !important;
+    vertical-align: middle;
+}
+
 .table-scroll-container thead th {
     position: sticky;
     top: 0;
@@ -1169,6 +1254,63 @@ footer.app-footer {
     min-width: 960px;
     border-collapse: separate;
     border-spacing: 0;
+}
+
+.table-diamond.table-customizable-purchase,
+.table-diamond.table-customizable-sell,
+.table-diamond.table-customizable-kapan_assort,
+.table-diamond.table-customizable-stock {
+    width: max-content;
+    min-width: 100%;
+}
+
+.period-filter-menu {
+    width: min(390px, calc(100vw - 24px));
+    border-radius: var(--radius-lg);
+}
+
+.period-filter-presets {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 4px;
+}
+
+.period-filter-range {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    align-items: center;
+    gap: 8px;
+}
+
+.period-filter-range .form-control {
+    width: 100%;
+    min-width: 0;
+}
+
+.period-filter-preset {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    border-radius: var(--radius-sm);
+    white-space: normal;
+}
+
+.assort-parts-popover {
+    --bs-popover-max-width: 520px;
+}
+
+.assort-parts-popover .popover-body {
+    padding: 8px;
+}
+
+.assort-parts-popover .assort-routing-table {
+    max-height: 55vh;
+}
+
+.assort-parts-popover .assort-routing-table table {
+    min-width: 460px;
+    font-size: 0.74rem;
 }
 
 .table-diamond thead th {
@@ -1465,24 +1607,75 @@ footer.app-footer {
     cursor: pointer;
 }
 
+.btn {
+    border-radius: 9999px !important;
+    font-weight: 500;
+    transition: all 0.18s ease;
+}
+
 .btn-pill {
     border-radius: 9999px !important;
 }
 
-.btn-primary,
-.btn-dark {
-    background: #3b82f6 !important;
-    border: 1px solid #3b82f6 !important;
+.btn-pill-dark {
+    background: #0f172a !important;
     color: #ffffff !important;
-    box-shadow: 0 4px 12px rgba(59, 130, 246, 0.24) !important;
+    border: 1px solid #0f172a !important;
+    border-radius: 9999px !important;
+    font-weight: 600 !important;
+    padding: 8px 20px !important;
+    box-shadow: 0 4px 12px rgba(15, 23, 42, 0.15) !important;
 }
 
-.btn-primary:hover, .btn-primary:focus,
-.btn-dark:hover, .btn-dark:focus {
-    background: #2563eb !important;
-    border-color: #2563eb !important;
+.btn-pill-dark:hover {
+    background: #1e293b !important;
     color: #ffffff !important;
-    box-shadow: 0 6px 16px rgba(37, 99, 235, 0.30) !important;
+    transform: translateY(-1px);
+}
+
+.btn-pill-light {
+    background: #f1f5f9 !important;
+    color: #334155 !important;
+    border: 1px solid #e2e8f0 !important;
+    border-radius: 9999px !important;
+    font-weight: 600 !important;
+    padding: 8px 20px !important;
+}
+
+.btn-pill-light:hover {
+    background: #e2e8f0 !important;
+    color: #0f172a !important;
+    transform: translateY(-1px);
+}
+
+.btn-primary {
+    background: var(--brand-gradient) !important;
+    border: none !important;
+    color: #ffffff !important;
+    border-radius: 9999px !important;
+    font-weight: 600 !important;
+    box-shadow: 0 4px 14px rgba(37, 99, 235, 0.28) !important;
+}
+
+.btn-primary:hover, .btn-primary:focus {
+    background: var(--brand-gradient-hover) !important;
+    color: #ffffff !important;
+    box-shadow: 0 6px 18px rgba(37, 99, 235, 0.38) !important;
+    transform: translateY(-1px);
+}
+
+.btn-dark {
+    background: #0f172a !important;
+    border: 1px solid #0f172a !important;
+    color: #ffffff !important;
+    border-radius: 9999px !important;
+    box-shadow: 0 4px 12px rgba(15, 23, 42, 0.16) !important;
+}
+
+.btn-dark:hover, .btn-dark:focus {
+    background: #1e293b !important;
+    border-color: #1e293b !important;
+    color: #ffffff !important;
     transform: translateY(-1px);
 }
 
@@ -1494,6 +1687,7 @@ footer.app-footer {
     background: #ffffff !important;
     border: 1px solid #dce5f0 !important;
     color: #334155 !important;
+    border-radius: 9999px !important;
     box-shadow: 0 1px 3px rgba(15, 23, 42, 0.03) !important;
 }
 
@@ -1512,6 +1706,7 @@ footer.app-footer {
     background: #10b981 !important;
     border: 1px solid #10b981 !important;
     color: #ffffff !important;
+    border-radius: 9999px !important;
     box-shadow: 0 4px 12px rgba(16, 185, 129, 0.22) !important;
 }
 
@@ -1562,6 +1757,43 @@ footer.app-footer {
     border: none;
     border-radius: 20px;
     box-shadow: 0 25px 60px -15px rgba(15, 23, 42, 0.28);
+}
+
+.erp-dialog-content {
+    overflow: hidden;
+    border-radius: 18px !important;
+}
+.erp-dialog-accent {
+    height: 5px;
+    background: #2563eb;
+}
+.erp-dialog-icon {
+    width: 52px;
+    height: 52px;
+    margin-inline: auto;
+    border-radius: 16px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: #eff6ff;
+    color: #2563eb;
+}
+.erp-dialog-icon.danger {
+    background: #fef2f2;
+    color: #dc2626;
+}
+.erp-dialog-icon.success {
+    background: #ecfdf5;
+    color: #16a34a;
+}
+.modal .form-control,
+.modal .form-select {
+    min-height: 38px;
+    border-radius: 10px;
+}
+.modal-header,
+.modal-footer {
+    border-color: #eef2f7 !important;
 }
 
 /* Due Presets & Subheads */
@@ -2371,5 +2603,1461 @@ tfoot.table-sticky-footer th {
     }
 }
 
+/* ==========================================================================
+   Zendenta Clean SaaS UI / UX Design System (from Video Reference)
+   Modern, luminous fintech & clinical billing dashboard aesthetics
+   ========================================================================== */
+
+:root {
+    --zd-bg-canvas: #f8fafc;
+    --zd-card-bg: #ffffff;
+    --zd-card-border: #e2e8f0;
+    --zd-card-shadow: 0 1px 3px 0 rgba(15, 23, 42, 0.04), 0 4px 12px -2px rgba(15, 23, 42, 0.02);
+    --zd-card-shadow-hover: 0 8px 24px -4px rgba(15, 23, 42, 0.08);
+    --zd-primary-blue: #2563eb;
+    --zd-primary-blue-hover: #1d4ed8;
+    --zd-primary-blue-soft: #eff6ff;
+    --zd-text-main: #0f172a;
+    --zd-text-muted: #64748b;
+    --zd-text-subtle: #94a3b8;
+    --zd-border-subtle: #f1f5f9;
+    --zd-radius-card: 16px;
+    --zd-radius-btn: 9999px;
+}
+
+/* 1. Zendenta Top Stat / Metric Cards */
+.zendenta-stat-card {
+    background: var(--zd-card-bg);
+    border: 1px solid var(--zd-card-border);
+    border-radius: var(--zd-radius-card);
+    padding: 20px 24px;
+    box-shadow: var(--zd-card-shadow);
+    transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+    position: relative;
+    overflow: hidden;
+}
+
+.zendenta-stat-card:hover {
+    transform: translateY(-2px);
+    box-shadow: var(--zd-card-shadow-hover);
+    border-color: #cbd5e1;
+}
+
+.zendenta-stat-card .zd-stat-label {
+    font-size: 0.84rem;
+    font-weight: 500;
+    color: var(--zd-text-muted);
+    margin-bottom: 8px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+}
+
+.zendenta-stat-card .zd-stat-value {
+    font-size: 1.85rem;
+    font-weight: 700;
+    color: var(--zd-text-main);
+    letter-spacing: -0.02em;
+    font-family: 'JetBrains Mono', 'Poppins', sans-serif;
+    line-height: 1.2;
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+}
+
+.zendenta-stat-card .zd-stat-badge {
+    font-size: 0.72rem;
+    font-weight: 600;
+    padding: 3px 9px;
+    border-radius: var(--zd-radius-btn);
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+}
+
+.zd-stat-badge-positive {
+    background: #dcfce7;
+    color: #15803d;
+    border: 1px solid #bbf7d0;
+}
+
+.zd-stat-badge-negative {
+    background: #fee2e2;
+    color: #b91c1c;
+    border: 1px solid #fecaca;
+}
+
+.zd-stat-badge-neutral {
+    background: #eff6ff;
+    color: #2563eb;
+    border: 1px solid #bfdbfe;
+}
+
+/* 2. Zendenta Sub-Navigation Tabs */
+.zendenta-subnav {
+    display: flex;
+    align-items: center;
+    gap: 28px;
+    border-bottom: 1px solid var(--zd-card-border);
+    margin-bottom: 20px;
+    padding-bottom: 2px;
+}
+
+.zendenta-subnav-tab {
+    font-size: 0.90rem;
+    font-weight: 500;
+    color: var(--zd-text-muted);
+    text-decoration: none;
+    padding: 8px 2px 14px 2px;
+    border-bottom: 2.5px solid transparent;
+    transition: all 0.2s ease;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    position: relative;
+    cursor: pointer;
+}
+
+.zendenta-subnav-tab:hover {
+    color: var(--zd-primary-blue);
+}
+
+.zendenta-subnav-tab.active {
+    color: var(--zd-primary-blue);
+    font-weight: 600;
+    border-bottom-color: var(--zd-primary-blue);
+}
+
+.zendenta-subnav-tab .zd-tab-counter {
+    font-size: 0.70rem;
+    font-weight: 700;
+    padding: 2px 7px;
+    border-radius: var(--zd-radius-btn);
+    background: #f1f5f9;
+    color: #475569;
+}
+
+.zendenta-subnav-tab.active .zd-tab-counter {
+    background: var(--zd-primary-blue-soft);
+    color: var(--zd-primary-blue);
+}
+
+/* 3. Zendenta Toolbar & Filter Controls */
+.zendenta-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+    margin-bottom: 16px;
+}
+
+.zendenta-search-box {
+    position: relative;
+    min-width: 280px;
+    flex: 1;
+    max-width: 420px;
+}
+
+.zendenta-search-box .zd-search-icon {
+    position: absolute;
+    left: 12px;
+    top: 50%;
+    transform: translateY(-50%);
+    color: var(--zd-text-subtle);
+    pointer-events: none;
+}
+
+.zendenta-search-input {
+    width: 100%;
+    height: 40px;
+    background: #ffffff;
+    border: 1px solid var(--zd-card-border);
+    border-radius: 10px;
+    padding: 8px 14px 8px 38px;
+    font-size: 0.85rem;
+    color: var(--zd-text-main);
+    transition: all 0.2s ease;
+    outline: none;
+}
+
+.zendenta-search-input:focus {
+    border-color: var(--zd-primary-blue);
+    box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+}
+
+.zendenta-date-pill {
+    background: #ffffff;
+    border: 1px solid var(--zd-card-border);
+    border-radius: 10px;
+    padding: 8px 14px;
+    font-size: 0.84rem;
+    font-weight: 500;
+    color: var(--zd-text-main);
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    cursor: pointer;
+    transition: all 0.15s ease;
+}
+
+.zendenta-date-pill:hover {
+    border-color: #cbd5e1;
+    background: #f8fafc;
+}
+
+.btn-zendenta-export {
+    background: var(--zd-primary-blue);
+    color: #ffffff !important;
+    border: none;
+    border-radius: 10px;
+    padding: 8px 18px;
+    font-size: 0.85rem;
+    font-weight: 600;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    transition: all 0.2s ease;
+    box-shadow: 0 1px 3px rgba(37, 99, 235, 0.2);
+    text-decoration: none;
+}
+
+.btn-zendenta-export:hover {
+    background: var(--zd-primary-blue-hover);
+    transform: translateY(-1px);
+    box-shadow: 0 4px 12px rgba(37, 99, 235, 0.3);
+}
+
+/* 4. Zendenta Table Layout & Hover */
+.zendenta-table-card {
+    background: #ffffff;
+    border: 1px solid var(--zd-card-border);
+    border-radius: var(--zd-radius-card);
+    box-shadow: var(--zd-card-shadow);
+    overflow: hidden;
+}
+
+.zendenta-table {
+    width: 100%;
+    margin-bottom: 0;
+    border-collapse: separate;
+    border-spacing: 0;
+}
+
+.zendenta-table thead th {
+    background: #f8fafc;
+    border-bottom: 1.5px solid var(--zd-card-border);
+    color: var(--zd-text-muted);
+    font-size: 0.70rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    padding: 13px 18px;
+    white-space: nowrap;
+    vertical-align: middle;
+}
+
+.zendenta-table tbody tr.zd-parent-row {
+    transition: background-color 0.15s ease;
+    border-bottom: 1px solid var(--zd-border-subtle);
+    cursor: pointer;
+}
+
+.zendenta-table tbody tr.zd-parent-row:hover {
+    background-color: #f8fafc;
+}
+
+.zendenta-table tbody tr.zd-parent-row.expanded {
+    background-color: #f8faff;
+    border-bottom-color: transparent;
+}
+
+.zendenta-table tbody td {
+    padding: 14px 18px;
+    vertical-align: middle;
+    font-size: 0.85rem;
+    color: var(--zd-text-main);
+    border-bottom: 1px solid var(--zd-border-subtle);
+}
+
+/* 5. Zendenta Signature Pill Badges */
+.zd-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 12px;
+    border-radius: var(--zd-radius-btn);
+    font-size: 0.72rem;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    text-transform: uppercase;
+    white-space: nowrap;
+    line-height: 1.3;
+}
+
+.zd-badge .zd-badge-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    flex-shrink: 0;
+}
+
+/* FULLY PAID (Soft Green) */
+.zd-badge-paid {
+    background: #dcfce7;
+    color: #15803d;
+    border: 1px solid #bbf7d0;
+}
+.zd-badge-paid .zd-badge-dot {
+    background: #22c55e;
+}
+
+/* PARTIALLY PAID (Soft Purple / Violet - Zendenta Video Signature) */
+.zd-badge-partial {
+    background: #ede9fe;
+    color: #6d28d9;
+    border: 1px solid #ddd6fe;
+}
+.zd-badge-partial .zd-badge-dot {
+    background: #8b5cf6;
+}
+
+/* UNPAID / PENDING (Soft Red / Coral) */
+.zd-badge-unpaid {
+    background: #fee2e2;
+    color: #b91c1c;
+    border: 1px solid #fecaca;
+}
+.zd-badge-unpaid .zd-badge-dot {
+    background: #ef4444;
+}
+
+/* NEW BADGE (Subtle Cyan / Blue Capsule) */
+.zd-badge-new {
+    background: #eff6ff;
+    color: #2563eb;
+    border: 1px solid #bfdbfe;
+    font-size: 0.65rem;
+    font-weight: 700;
+    padding: 2px 7px;
+    border-radius: var(--zd-radius-btn);
+    letter-spacing: 0.03em;
+}
+
+/* 6. Zendenta Expand Trigger & Chevron Animation */
+.zd-expand-btn {
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    background: #f1f5f9;
+    border: 1px solid #e2e8f0;
+    color: #64748b;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: all 0.2s ease;
+}
+
+.zd-expand-btn:hover {
+    background: #e2e8f0;
+    color: #0f172a;
+}
+
+.zd-expand-btn svg {
+    transition: transform 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.expanded .zd-expand-btn {
+    background: var(--zd-primary-blue-soft);
+    color: var(--zd-primary-blue);
+    border-color: #bfdbfe;
+}
+
+.expanded .zd-expand-btn svg {
+    transform: rotate(180deg);
+}
+
+/* 7. Zendenta Expandable Child Accordion Row */
+.zd-child-row {
+    background: #fbfcfe;
+    border-left: 3.5px solid var(--zd-primary-blue);
+}
+
+.zd-child-container {
+    padding: 16px 20px 20px 36px;
+}
+
+.zd-child-card {
+    background: #ffffff;
+    border: 1px solid var(--zd-card-border);
+    border-radius: 12px;
+    padding: 14px 20px;
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.03);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+    margin-bottom: 8px;
+    transition: border-color 0.15s ease;
+}
+
+.zd-child-card:last-child {
+    margin-bottom: 0;
+}
+
+.zd-child-card:hover {
+    border-color: #cbd5e1;
+}
+
+/* Action button in Child Card: "Set Payment" (Blue Pill Button) */
+.btn-zd-pay {
+    background: var(--zd-primary-blue);
+    color: #ffffff !important;
+    border: none;
+    border-radius: var(--zd-radius-btn);
+    font-size: 0.78rem;
+    font-weight: 600;
+    padding: 6px 18px;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    transition: all 0.18s ease;
+    box-shadow: 0 1px 2px rgba(37, 99, 235, 0.2);
+    cursor: pointer;
+    text-decoration: none;
+    white-space: nowrap;
+}
+
+.btn-zd-pay:hover {
+    background: var(--zd-primary-blue-hover);
+    transform: translateY(-1px);
+    box-shadow: 0 4px 10px rgba(37, 99, 235, 0.28);
+}
+
+.zd-icon-action-btn {
+    width: 32px;
+    height: 32px;
+    border-radius: 8px;
+    background: #ffffff;
+    border: 1px solid var(--zd-card-border);
+    color: var(--zd-text-muted);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: all 0.15s ease;
+    text-decoration: none;
+}
+
+.zd-icon-action-btn:hover {
+    background: #f8fafc;
+    color: var(--zd-text-main);
+    border-color: #cbd5e1;
+}
+
+/* ==========================================================================
+   GLOBAL ERP SPACING HARMONIZATION & NORMALIZATION
+   Fixes: Icon text collisions, table margins, empty states, and sticky clearances
+   ========================================================================== */
+
+/* 1. Automatic Icon-to-Text Horizontal Gap */
+.btn > svg:first-child,
+.finora-card-title > svg:first-child,
+h6 > svg:first-child,
+.dropdown-item > svg:first-child,
+.badge > svg:first-child {
+    margin-right: 0.42rem;
+    vertical-align: -0.125em;
+}
+
+/* 2. Responsive Table Spacing */
+.table-responsive {
+    margin-bottom: 0.85rem !important;
+}
+
+.card-body > .table-responsive:last-child,
+.finora-card-body > .table-responsive:last-child,
+.tab-pane > .table-responsive:last-child {
+    margin-bottom: 0.25rem !important;
+}
+
+/* 3. Empty State Normalization (Replaces 96px dead space with elegant 38px) */
+td[colspan].text-center.py-5,
+div.text-center.py-5,
+div#dhist_loading.py-5 {
+    padding-top: 1.35rem !important;
+    padding-bottom: 1.35rem !important;
+}
+
+/* 4. Dense ERP Form Row Gutters (replaces loose 24px with 14px) */
+.finora-card .row:not([class*="g-"]):not([class*="gx-"]):not([class*="gy-"]),
+.form-card .row:not([class*="g-"]):not([class*="gx-"]):not([class*="gy-"]),
+.card-body .row:not([class*="g-"]):not([class*="gx-"]):not([class*="gy-"]) {
+    --bs-gutter-x: 1rem;
+    --bs-gutter-y: 0.85rem;
+}
+
+/* 5. Subnav & Pill Button Spacing */
+.zendenta-subnav,
+.nav-pills.finora-nav-pills {
+    gap: 0.45rem !important;
+    flex-wrap: wrap;
+}
+
+/* 6. Sticky Action Bar Table Clearance */
+.has-sticky-bottom-bar,
+#table_jobwork_stock_wrap,
+.jobwork-stock-table-wrap {
+    padding-bottom: 95px !important;
+}
+
+/* 7. Popover Routing Table Padding */
+.assort-parts-popover .assort-routing-table {
+    padding: 6px 8px !important;
+}
+
+/* 8. Table Cell Input Fitting */
+.table td .input-group-sm,
+.table td input.form-control-sm,
+.table td select.form-select-sm {
+    margin-top: 1px;
+    margin-bottom: 1px;
+}
+
+/* Keep carat/unit suffixes beside table weight inputs */
+.jobwork-stock-table-wrap .input-group,
+.jobwork-stock-table-wrap .input-group-sm {
+    display: flex !important;
+    flex-wrap: nowrap !important;
+    align-items: stretch !important;
+    white-space: nowrap !important;
+}
+
+.jobwork-stock-table-wrap .input-group > .form-control {
+    min-width: 0 !important;
+}
+
+.jobwork-stock-table-wrap .input-group > .input-group-text {
+    flex: 0 0 auto !important;
+    width: auto !important;
+    min-width: 28px !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    white-space: nowrap !important;
+}
+
+body.erp-fullscreen-panel-active {
+    overflow: hidden !important;
+}
+
+.erp-fullscreen-panel {
+    position: fixed !important;
+    inset: 0 !important;
+    z-index: 2000 !important;
+    width: 100vw !important;
+    height: 100vh !important;
+    height: 100dvh !important;
+    max-height: 100vh !important;
+    margin: 0 !important;
+    border-radius: 0 !important;
+    overflow: hidden !important;
+    display: flex !important;
+    flex-direction: column !important;
+    background: #fff !important;
+}
+
+.erp-fullscreen-panel > .erp-card-header,
+.erp-fullscreen-panel > .jw-rep-header-bar {
+    flex: 0 0 auto;
+}
+
+.erp-fullscreen-panel > .erp-card-body {
+    display: flex;
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: hidden;
+}
+
+.erp-fullscreen-panel > .erp-card-body > form {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-height: 0;
+}
+
+.erp-fullscreen-panel .table-scroll-container {
+    flex: 1 1 auto;
+    min-height: 0;
+    height: auto !important;
+    max-height: none !important;
+}
+
+.erp-fullscreen-panel .jw-rep-collapse.show {
+    display: flex !important;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-height: 0;
+    height: auto !important;
+    overflow: hidden;
+}
+
+.erp-fullscreen-panel .jw-rep-collapse.show > .border-top.p-0.bg-white {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-height: 0;
+    overflow: hidden;
+}
+
+.erp-fullscreen-panel .jw-rep-collapse.show .table-responsive {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: auto;
+}
+
+body.erp-fullscreen-panel-active #sticky_weight_save_bar {
+    z-index: 2100 !important;
+}
+
+/* 9. Comprehensive Fractional Spacing Utilities (Tailwind/Finora compatibility in Bootstrap 5)
+   Fixes 534+ instances across the entire software where p-2.5, py-2.5, gap-1.5 caused 0 padding/border collision */
+.p-0\.5  { padding: 0.125rem !important; }
+.p-1\.5  { padding: 0.375rem !important; }
+.p-2\.5  { padding: 0.65rem 0.85rem !important; }
+.p-3\.5  { padding: 0.95rem !important; }
+
+.pt-1\.5 { padding-top: 0.375rem !important; }
+.pt-2\.5 { padding-top: 0.65rem !important; }
+.pb-1\.5 { padding-bottom: 0.375rem !important; }
+.pb-2\.5 { padding-bottom: 0.65rem !important; }
+
+.py-0\.5 { padding-top: 0.125rem !important; padding-bottom: 0.125rem !important; }
+.py-1\.5 { padding-top: 0.375rem !important; padding-bottom: 0.375rem !important; }
+.py-2\.5 { padding-top: 0.65rem !important; padding-bottom: 0.65rem !important; }
+.py-3\.5 { padding-top: 0.95rem !important; padding-bottom: 0.95rem !important; }
+
+.px-1\.5 { padding-left: 0.375rem !important; padding-right: 0.375rem !important; }
+.px-2\.5 { padding-left: 0.65rem !important; padding-right: 0.65rem !important; }
+.px-3\.5 { padding-left: 0.95rem !important; padding-right: 0.95rem !important; }
+
+.m-1\.5  { margin: 0.375rem !important; }
+.m-2\.5  { margin: 0.65rem !important; }
+
+.mt-1\.5 { margin-top: 0.375rem !important; }
+.mt-2\.5 { margin-top: 0.65rem !important; }
+.mb-1\.5 { margin-bottom: 0.375rem !important; }
+.mb-2\.5 { margin-bottom: 0.65rem !important; }
+.me-1\.5 { margin-right: 0.375rem !important; }
+.me-2\.5 { margin-right: 0.65rem !important; }
+.ms-1\.5 { margin-left: 0.375rem !important; }
+.ms-2\.5 { margin-left: 0.65rem !important; }
+
+.gap-1\.5 { gap: 0.375rem !important; }
+.gap-2\.5 { gap: 0.65rem !important; }
+.gap-3\.5 { gap: 0.95rem !important; }
+
+.g-1\.5, .gx-1\.5 { --bs-gutter-x: 0.375rem; }
+.g-1\.5, .gy-1\.5 { --bs-gutter-y: 0.375rem; }
+.g-2\.5, .gx-2\.5 { --bs-gutter-x: 0.65rem; }
+.g-2\.5, .gy-2\.5 { --bs-gutter-y: 0.65rem; }
+
+/* ==========================================================================
+   10. UNIVERSAL MODAL VIEWPORT SCROLL & SAFE-FOOTER ENGINE
+   Fixes: Modals cut off on laptops/small screens, hidden Save/Cancel buttons
+   ========================================================================== */
+.modal-dialog {
+    max-height: calc(100vh - 2rem);
+    margin: 1rem auto;
+}
+
+.modal-content {
+    max-height: calc(100vh - 2rem);
+    display: flex;
+    flex-direction: column;
+}
+
+.modal-header {
+    flex-shrink: 0;
+}
+
+.modal-body {
+    overflow-y: auto !important;
+    flex: 1 1 auto;
+    max-height: calc(100vh - 10.5rem);
+}
+
+.modal-footer {
+    flex-shrink: 0;
+    position: sticky;
+    bottom: 0;
+    z-index: 5;
+    background: #f8fafc;
+}
+
+/* ==========================================================================
+   11. GUJARATI MICRO-TYPOGRAPHY & READABILITY ENHANCER
+   Fixes: Blurred/clipped matras, illegible text on office monitors
+   ========================================================================== */
+small,
+.small {
+    font-size: 0.78rem !important;
+    line-height: 1.4 !important;
+}
+
+.form-text,
+.party-meta,
+.badge-type {
+    font-size: 0.74rem !important;
+    line-height: 1.35 !important;
+}
+
+.badge[style*="font-size: 0.65rem"],
+.badge[style*="font-size: 0.68rem"],
+[style*="font-size: 0.65rem"],
+[style*="font-size: 0.68rem"] {
+    font-size: 0.74rem !important;
+}
+
+
+/* ==========================================================================
+   12. WIDE-TABLE NUMERIC INTEGRITY & COLUMN WRAPPING ENGINE
+   Fixes: Numeric wrapping into 3 lines in 24-36 column tables
+   ========================================================================== */
+.table-diamond th.text-end,
+.table-diamond td.text-end,
+.table-diamond .font-mono {
+    white-space: nowrap !important;
+}
+
+.table-diamond th[data-col*="date"],
+.table-diamond td[data-col*="date"] {
+    min-width: 95px !important;
+}
+
+.table-diamond th[data-col*="weight"],
+.table-diamond td[data-col*="weight"],
+.table-diamond th[data-col*="carat"],
+.table-diamond td[data-col*="carat"] {
+    min-width: 85px !important;
+}
+
+.table-diamond th[data-col*="rate"],
+.table-diamond td[data-col*="rate"],
+.table-diamond th[data-col*="price"],
+.table-diamond td[data-col*="price"] {
+    min-width: 95px !important;
+}
+
+.table-diamond th[data-col*="amount"],
+.table-diamond td[data-col*="amount"],
+.table-diamond th[data-col*="total"],
+.table-diamond td[data-col*="total"] {
+    min-width: 105px !important;
+}
+
+.table-diamond th[data-col="action"],
+.table-diamond td.table-sticky-action {
+    min-width: 90px !important;
+}
+
+/* Global icon-only action controls and fixed action columns */
+table th.global-action-column,
+table td.global-action-column,
+table th[data-col="action"],
+table td[data-col="action"],
+table th.table-actions,
+table td.table-actions,
+table th.table-sticky-action,
+table td.table-sticky-action {
+    box-sizing: border-box !important;
+    width: var(--erp-action-column-width, 92px) !important;
+    min-width: var(--erp-action-column-width, 92px) !important;
+    max-width: var(--erp-action-column-width, 92px) !important;
+    white-space: nowrap !important;
+    text-align: right !important;
+}
+
+table th[data-col="action"].text-center,
+table td[data-col="action"].text-center,
+table th.table-actions.text-center,
+table td.table-actions.text-center {
+    text-align: center !important;
+}
+
+table th.global-action-column,
+table td.global-action-column,
+table th[data-col="action"],
+table td[data-col="action"],
+table th.table-actions,
+table td.table-actions,
+table th.table-sticky-action,
+table td.table-sticky-action {
+    position: sticky !important;
+    right: 0 !important;
+    vertical-align: middle !important;
+}
+
+table td.global-action-column,
+table td[data-col="action"],
+table td.table-actions,
+table td.table-sticky-action {
+    z-index: 6 !important;
+    background: #ffffff !important;
+    box-shadow: -2px 0 6px -1px rgba(15, 23, 42, 0.05);
+}
+
+table th.global-action-column,
+table th[data-col="action"],
+table th.table-actions,
+table th.table-sticky-action {
+    top: 0 !important;
+    z-index: 12 !important;
+    background: #f8fafc !important;
+}
+
+table td.global-action-column > .btn-group,
+table td.global-action-column > .d-inline-flex,
+table td[data-col="action"] > .btn-group,
+table td[data-col="action"] > .d-inline-flex,
+table td.table-actions > .btn-group,
+table td.table-actions > .d-inline-flex,
+table td.table-sticky-action > .btn-group,
+table td.table-sticky-action > .d-inline-flex {
+    display: flex !important;
+    flex-wrap: wrap !important;
+    justify-content: flex-end !important;
+    gap: 2px !important;
+    width: 100% !important;
+}
+
+.global-action-column .btn,
+.global-action-column .button,
+.global-action-column a.btn,
+.table-diamond td[data-col="action"] .btn,
+.table-diamond td[data-col="action"] a.btn,
+.table-actions .btn,
+.table-actions a.btn {
+    width: 34px !important;
+    min-width: 34px !important;
+    height: 34px !important;
+    min-height: 34px !important;
+    padding: 0 !important;
+    margin: 0 1px !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    gap: 0 !important;
+    overflow: hidden !important;
+    border-radius: 9px !important;
+    font-size: 0 !important;
+    line-height: 1 !important;
+}
+
+.global-action-column .btn svg,
+.global-action-column .button svg,
+.global-action-column a.btn svg,
+.table-diamond td[data-col="action"] .btn svg,
+.table-diamond td[data-col="action"] a.btn svg,
+.table-actions .btn svg,
+.table-actions a.btn svg {
+    width: 14px !important;
+    height: 14px !important;
+    margin: 0 !important;
+    flex: 0 0 14px !important;
+}
+
+.global-action-column .btn span,
+.global-action-column a.btn span,
+.table-diamond td[data-col="action"] .btn span,
+.table-diamond td[data-col="action"] a.btn span,
+.table-actions .btn span,
+.table-actions a.btn span {
+    display: none !important;
+}
+
+/* ==========================================================================
+   13. FORM FIELD HORIZONTAL ALIGNMENT STABILIZER
+   Fixes: Asymmetrical inputs in forms with mixed single/double-line labels
+   ========================================================================== */
+.erp-form-card .row,
+.finora-card .row {
+    align-items: flex-start;
+}
+
+.erp-form-card .form-label,
+.finora-card .form-label {
+    min-height: 1.35rem;
+    margin-bottom: 0.35rem;
+}
+
+/* ==========================================================================
+   14. VIEWPORT-ANCHORED EMPTY STATE ENGINE FOR WIDE TABLES
+   Fixes: Empty state pushed far right in 20+ column tables, off-center message
+   ========================================================================== */
+.table-responsive td[colspan].text-center,
+.table-responsive td[data-empty-cell] {
+    position: relative;
+    padding: 3rem 1.5rem !important;
+    background-color: #ffffff !important;
+    text-align: center !important;
+    vertical-align: middle !important;
+}
+
+/* Automatically centers the content of any empty table cell inside visible viewport */
+.table-responsive td[colspan].text-center > div,
+.table-responsive td[colspan].text-center > span,
+.table-responsive td[colspan].text-center > p,
+.table-responsive td[data-empty-cell] > div,
+.table-responsive td[data-empty-cell] > span,
+.erp-table-empty-state {
+    position: sticky;
+    left: 50%;
+    transform: translateX(-50%);
+    display: inline-flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    width: max-content;
+    max-width: min(88vw, 540px);
+    margin: 0 auto;
+    z-index: 2;
+}
+
+/* When table is empty, soften scrollbar */
+.table-responsive:has(tbody tr:only-child td[colspan]) {
+    scrollbar-color: #cbd5e1 transparent;
+}
+
+/* ==========================================================================
+   15. ZENDENTA MODERN SAAS AESTHETIC REFINEMENT
+   ========================================================================== */
+:root {
+    --bg-canvas: #f1f5f9;
+}
+
+body {
+    background-color: #f1f5f9 !important;
+}
+
+.finora-card,
+.card-erp,
+.card-donezo,
+.erp-form-card,
+.card {
+    border-radius: 16px !important;
+    border: 1px solid #e2e8f0 !important;
+    box-shadow: 0 4px 20px -2px rgba(15, 23, 42, 0.05), 0 2px 6px -1px rgba(15, 23, 42, 0.02) !important;
+    background: #ffffff !important;
+}
+
+/* Zendenta Segmented Capsule Track (Location & Filter Groups) */
+.btn-group.border,
+.btn-group-sm.border,
+.location-capsule-track {
+    background: #e2e8f0 !important;
+    border: 1px solid #cbd5e1 !important;
+    border-radius: 9999px !important;
+    padding: 3px !important;
+    gap: 2px !important;
+    display: inline-flex !important;
+    align-items: center !important;
+}
+
+.btn-group.border .btn,
+.btn-group-sm.border .btn,
+.location-capsule-track .btn {
+    border: none !important;
+    border-radius: 9999px !important;
+    padding: 4px 14px !important;
+    font-size: 0.80rem !important;
+    font-weight: 600 !important;
+    transition: all 0.16s ease-in-out !important;
+    line-height: 1.4 !important;
+}
+
+.btn-group.border .btn.btn-primary,
+.btn-group-sm.border .btn.btn-primary,
+.btn-group.border .btn.active,
+.btn-group-sm.border .btn.active {
+    background: #2563eb !important;
+    color: #ffffff !important;
+    box-shadow: 0 2px 6px rgba(37, 99, 235, 0.28) !important;
+}
+
+.btn-group.border .btn.btn-light,
+.btn-group-sm.border .btn.btn-light {
+    background: transparent !important;
+    color: #475569 !important;
+}
+
+.btn-group.border .btn.btn-light:hover,
+.btn-group-sm.border .btn.btn-light:hover {
+    background: #ffffff !important;
+    color: #0f172a !important;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05) !important;
+}
+
+/* Zendenta Modern Search Input & Form Selects */
+.input-group.input-group-sm > .input-group-text {
+    border-radius: 10px 0 0 10px !important;
+    background: #f8fafc !important;
+    border: 1.5px solid #e2e8f0 !important;
+    border-right: none !important;
+}
+
+.input-group.input-group-sm > .form-control {
+    border-radius: 0 10px 10px 0 !important;
+    border: 1.5px solid #e2e8f0 !important;
+    border-left: none !important;
+    background: #f8fafc !important;
+}
+
+.input-group.input-group-sm > .form-control:focus {
+    background: #ffffff !important;
+    border-color: #2563eb !important;
+}
+
+.form-select.form-select-sm {
+    border-radius: 10px !important;
+    border: 1.5px solid #e2e8f0 !important;
+    background-color: #f8fafc !important;
+    font-size: 0.82rem !important;
+    font-weight: 500 !important;
+}
+
+.form-select.form-select-sm:focus {
+    background-color: #ffffff !important;
+    border-color: #2563eb !important;
+    box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12) !important;
+}
+
+/* Fintech Pill Action Buttons */
+.btn-primary {
+    background: var(--brand-gradient) !important;
+    border: none !important;
+    border-radius: 9999px !important;
+    box-shadow: 0 4px 14px rgba(37, 99, 235, 0.28) !important;
+    color: #ffffff !important;
+}
+
+.btn-primary:hover, .btn-primary:focus {
+    background: var(--brand-gradient-hover) !important;
+    box-shadow: 0 6px 18px rgba(37, 99, 235, 0.38) !important;
+    color: #ffffff !important;
+    transform: translateY(-1px);
+}
+
+.btn-success {
+    background: #059669 !important;
+    border-color: #047857 !important;
+    border-radius: 9999px !important;
+    box-shadow: 0 2px 6px rgba(5, 150, 105, 0.20) !important;
+}
+
+.btn-success:hover {
+    background: #047857 !important;
+    border-color: #065f46 !important;
+    box-shadow: 0 4px 12px rgba(5, 150, 105, 0.30) !important;
+}
+
+/* ==========================================================================
+   Fintech Dot-Status Badges (Finexy Style)
+   ========================================================================== */
+.badge-dot {
+    display: inline-flex !important;
+    align-items: center !important;
+    gap: 6px !important;
+    padding: 4px 12px !important;
+    border-radius: 9999px !important;
+    font-size: 0.78rem !important;
+    font-weight: 600 !important;
+    line-height: 1.3 !important;
+    border: 1px solid transparent !important;
+    white-space: nowrap !important;
+}
+
+.badge-dot::before {
+    content: '' !important;
+    display: inline-block !important;
+    width: 6px !important;
+    height: 6px !important;
+    border-radius: 50% !important;
+    flex-shrink: 0 !important;
+}
+
+.badge-dot-success {
+    background: #ecfdf5 !important;
+    color: #059669 !important;
+    border-color: #a7f3d0 !important;
+}
+.badge-dot-success::before {
+    background-color: #10b981 !important;
+    box-shadow: 0 0 6px rgba(16, 185, 129, 0.6) !important;
+}
+
+.badge-dot-warning {
+    background: #fffbeb !important;
+    color: #d97706 !important;
+    border-color: #fde68a !important;
+}
+.badge-dot-warning::before {
+    background-color: #f59e0b !important;
+    box-shadow: 0 0 6px rgba(245, 158, 11, 0.6) !important;
+}
+
+.badge-dot-danger {
+    background: #fef2f2 !important;
+    color: #dc2626 !important;
+    border-color: #fecaca !important;
+}
+.badge-dot-danger::before {
+    background-color: #ef4444 !important;
+    box-shadow: 0 0 6px rgba(239, 68, 68, 0.6) !important;
+}
+
+.badge-dot-primary {
+    background: #eff6ff !important;
+    color: #2563eb !important;
+    border-color: #bfdbfe !important;
+}
+.badge-dot-primary::before {
+    background-color: #3b82f6 !important;
+    box-shadow: 0 0 6px rgba(59, 130, 246, 0.6) !important;
+}
+
+.badge-dot-secondary {
+    background: #f8fafc !important;
+    color: #64748b !important;
+    border-color: #e2e8f0 !important;
+}
+.badge-dot-secondary::before {
+    background-color: #94a3b8 !important;
+}
+
+/* Rounded Cards & Tables (Finexy Style) */
+.card,
+.card-erp,
+.erp-card-table,
+.table-card,
+.finora-card,
+.card-donezo,
+.erp-filter-card,
+.erp-form-card,
+.kapan-summary-card,
+.stock-card,
+.filter-box,
+.table-container,
+.zendenta-stat-card,
+.stat-card-finora {
+    border-radius: 22px !important;
+    border: 1px solid #edf2f7 !important;
+    box-shadow: 0 4px 20px -2px rgba(15, 23, 42, 0.04), 0 2px 6px -1px rgba(15, 23, 42, 0.02) !important;
+    background: #ffffff !important;
+}
+
+/* Global Form Controls Harmonization */
+.form-control,
+.form-select,
+.tom-select .ts-control {
+    border-radius: 12px !important;
+    border: 1.5px solid #e2e8f0 !important;
+    background-color: #f8fafc !important;
+    font-size: 0.86rem !important;
+    transition: all 0.18s ease !important;
+    box-shadow: none !important;
+}
+
+.form-control:focus,
+.form-select:focus,
+.tom-select.focus .ts-control {
+    background-color: #ffffff !important;
+    border-color: #2563eb !important;
+    box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.14) !important;
+    outline: none !important;
+}
+
+/* Modals */
+.modal-content {
+    border-radius: 24px !important;
+    border: 1px solid #edf2f7 !important;
+    box-shadow: 0 20px 40px -8px rgba(15, 23, 42, 0.18) !important;
+    overflow: hidden !important;
+}
+
+.modal-header {
+    background: #ffffff !important;
+    border-bottom: 1px solid #edf2f7 !important;
+    padding: 18px 24px !important;
+}
+
+.modal-footer {
+    background: #f8fafc !important;
+    border-top: 1px solid #edf2f7 !important;
+    padding: 14px 24px !important;
+}
+
+/* Pagination Pills */
+.pagination .page-item .page-link {
+    border-radius: 9999px !important;
+    margin: 0 3px !important;
+    border: 1px solid #e2e8f0 !important;
+    color: #475569 !important;
+    font-weight: 500 !important;
+    padding: 6px 14px !important;
+}
+
+.pagination .page-item.active .page-link {
+    background: var(--brand-gradient) !important;
+    border-color: transparent !important;
+    color: #ffffff !important;
+    box-shadow: 0 4px 12px rgba(37, 99, 235, 0.3) !important;
+}
+
+.pagination .page-item .page-link:hover {
+    background: #f1f5f9 !important;
+    color: #2563eb !important;
+}
+
+/* Finexy Visual Fintech Cards (Dashboard) */
+.fintech-card {
+    border-radius: 18px !important;
+    padding: 16px 18px !important;
+    position: relative;
+    overflow: hidden;
+    color: #ffffff;
+    min-height: 120px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+
+.fintech-card:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 8px 24px -4px rgba(15, 23, 42, 0.18);
+}
+
+.fintech-card-midnight {
+    background: linear-gradient(135deg, #090d16 0%, #1e293b 100%) !important;
+    box-shadow: 0 6px 20px -2px rgba(15, 23, 42, 0.25) !important;
+}
+
+.fintech-card-blue {
+    background: linear-gradient(135deg, #1d4ed8 0%, #2563eb 55%, #38bdf8 100%) !important;
+    box-shadow: 0 6px 20px -2px rgba(37, 99, 235, 0.35) !important;
+}
+
+.fintech-card-orange {
+    background: linear-gradient(135deg, #c2410c 0%, #ea580c 50%, #f97316 100%) !important;
+    box-shadow: 0 6px 20px -2px rgba(234, 88, 12, 0.35) !important;
+}
+
+/* ==========================================================================
+   Vibrant Finexy Metric Cards (2x2 Dashboard KPI Grid)
+   ========================================================================== */
+.card-kpi-vibrant {
+    border-radius: 20px !important;
+    border: none !important;
+    padding: 1.25rem 1.15rem !important;
+    position: relative;
+    overflow: hidden;
+    transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.25s cubic-bezier(0.16, 1, 0.3, 1) !important;
+}
+
+.card-kpi-vibrant:hover {
+    transform: translateY(-4px) !important;
+}
+
+/* Ambient glow subtle pseudo-element */
+.card-kpi-vibrant::after {
+    content: '';
+    position: absolute;
+    top: -30px;
+    right: -30px;
+    width: 90px;
+    height: 90px;
+    background: radial-gradient(circle, rgba(255, 255, 255, 0.25) 0%, rgba(255, 255, 255, 0) 70%);
+    border-radius: 50%;
+    pointer-events: none;
+}
+
+/* 1. Royal Sapphire Blue Gradient (Total Receivables - લેણી રકમ) */
+.card.card-kpi-blue,
+.card-kpi-blue {
+    background: linear-gradient(135deg, #1e3a8a 0%, #2563eb 50%, #3b82f6 100%) !important;
+    box-shadow: 0 10px 24px -4px rgba(37, 99, 235, 0.42), 0 4px 10px -2px rgba(37, 99, 235, 0.20) !important;
+    color: #ffffff !important;
+}
+.card.card-kpi-blue:hover,
+.card-kpi-blue:hover {
+    box-shadow: 0 16px 32px -4px rgba(37, 99, 235, 0.52), 0 6px 14px -2px rgba(37, 99, 235, 0.30) !important;
+}
+
+/* 2. Vibrant Sunset Tangerine / Coral Gradient (Total Payables - ચૂકવવાપાત્ર - Finexy Exact Style) */
+.card.card-kpi-orange,
+.card-kpi-orange {
+    background: linear-gradient(135deg, #c2410c 0%, #ea580c 45%, #f97316 100%) !important;
+    box-shadow: 0 10px 24px -4px rgba(234, 88, 12, 0.42), 0 4px 10px -2px rgba(234, 88, 12, 0.20) !important;
+    color: #ffffff !important;
+}
+.card.card-kpi-orange:hover,
+.card-kpi-orange:hover {
+    box-shadow: 0 16px 32px -4px rgba(234, 88, 12, 0.52), 0 6px 14px -2px rgba(234, 88, 12, 0.30) !important;
+}
+
+/* 3. Deep Amethyst / Indigo Violet Gradient (Ready Polish Stock - હાજર પોલિશ) */
+.card.card-kpi-purple,
+.card-kpi-purple {
+    background: linear-gradient(135deg, #4338ca 0%, #6366f1 50%, #8b5cf6 100%) !important;
+    box-shadow: 0 10px 24px -4px rgba(99, 102, 241, 0.42), 0 4px 10px -2px rgba(99, 102, 241, 0.20) !important;
+    color: #ffffff !important;
+}
+.card.card-kpi-purple:hover,
+.card-kpi-purple:hover {
+    box-shadow: 0 16px 32px -4px rgba(99, 102, 241, 0.52), 0 6px 14px -2px rgba(99, 102, 241, 0.30) !important;
+}
+
+/* 4. Vivid Emerald / Mint Teal Gradient (Factory Process - કારખાના પ્રોસેસ) */
+.card.card-kpi-emerald,
+.card-kpi-emerald {
+    background: linear-gradient(135deg, #047857 0%, #059669 50%, #10b981 100%) !important;
+    box-shadow: 0 10px 24px -4px rgba(16, 185, 129, 0.42), 0 4px 10px -2px rgba(16, 185, 129, 0.20) !important;
+    color: #ffffff !important;
+}
+.card.card-kpi-emerald:hover,
+.card-kpi-emerald:hover {
+    box-shadow: 0 16px 32px -4px rgba(16, 185, 129, 0.52), 0 6px 14px -2px rgba(16, 185, 129, 0.30) !important;
+}
+
+/* Vibrant KPI Typography & Sub-elements */
+.card-kpi-vibrant .kpi-label {
+    color: rgba(255, 255, 255, 0.90) !important;
+    font-size: 0.82rem;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+}
+
+.card-kpi-vibrant .kpi-icon-wrap {
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.22);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    color: #ffffff !important;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+}
+
+.card-kpi-vibrant .kpi-icon-wrap svg {
+    color: #ffffff !important;
+    fill: currentColor;
+}
+
+.card-kpi-vibrant .kpi-value {
+    color: #ffffff !important;
+    font-family: var(--font-mono, monospace);
+    font-weight: 700;
+    letter-spacing: -0.03em;
+    line-height: 1.15;
+    margin: 8px 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.card-kpi-vibrant .kpi-unit {
+    color: rgba(255, 255, 255, 0.88);
+    font-size: 0.78rem;
+    font-weight: 500;
+    margin-left: 2px;
+}
+
+.card-kpi-vibrant .kpi-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 9px;
+    border-radius: 9999px;
+    background: rgba(255, 255, 255, 0.20);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    border: 1px solid rgba(255, 255, 255, 0.28);
+    color: #ffffff !important;
+    font-size: 0.72rem;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.card-kpi-vibrant .kpi-pill-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: #ffffff;
+    display: inline-block;
+}
+
+.fintech-card-chip {
+    width: 28px;
+    height: 20px;
+    background: linear-gradient(135deg, #fcd34d 0%, #f59e0b 100%);
+    border-radius: 4px;
+    display: inline-block;
+    position: relative;
+}
+
+.fintech-card-chip::after {
+    content: '';
+    position: absolute;
+    top: 4px;
+    bottom: 4px;
+    left: 8px;
+    right: 8px;
+    border: 1px solid rgba(0, 0, 0, 0.25);
+    border-radius: 2px;
+}
+
+.table thead th,
+.table-diamond thead th {
+    background: #f8fafc !important;
+    color: #64748b !important;
+    font-weight: 600 !important;
+    font-size: 0.77rem !important;
+    text-transform: uppercase !important;
+    letter-spacing: 0.04em !important;
+    border-bottom: 1px solid #edf2f7 !important;
+    padding: 12px 14px !important;
+}
+
+.table tbody tr td,
+.table-diamond tbody tr td {
+    padding: 12px 14px !important;
+    border-bottom: 1px solid #f1f5f9 !important;
+    vertical-align: middle !important;
+}
+
+.table tbody tr:hover td,
+.table-diamond tbody tr:hover td {
+    background-color: #f8fbff !important;
+}
+
+/* Custom rounded checkbox */
+.form-check-input {
+    border-radius: 6px !important;
+    border: 1.5px solid #cbd5e1 !important;
+    width: 1.15em !important;
+    height: 1.15em !important;
+}
+
+.form-check-input:checked {
+    background-color: #2563eb !important;
+    border-color: #2563eb !important;
+}
 
 

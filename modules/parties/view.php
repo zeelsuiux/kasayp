@@ -137,7 +137,7 @@ if (in_array($party['party_type'], ['broker', 'both'])) {
     $brokeragePolishSale = $bpsStmt->fetchAll();
 }
 
-$bankAccounts = $pdo->query("SELECT id, account_name, current_balance FROM bank_accounts WHERE status = 'active'")->fetchAll();
+$bankAccounts = $pdo->query("SELECT id, account_name, current_balance, currency FROM bank_accounts WHERE status = 'active'")->fetchAll();
 
 // Fetch Jangad vouchers
 $jgStmt = $pdo->prepare("
@@ -230,7 +230,7 @@ if ($isBlocked) {
             <input type="hidden" name="party_id" value="' . $partyId . '">
             <input type="hidden" name="action" value="unblock">
             <input type="hidden" name="redirect" value="' . htmlspecialchars($_SERVER['REQUEST_URI']) . '">
-            <button type="submit" class="btn btn-success px-3" onclick="return confirm(\'શું તમે આ પાર્ટીને અન-બ્લોક કરવા માંગો છો?\')">
+            <button type="submit" class="btn btn-success px-3" onclick="return erpConfirmSubmitButton(event, \'આ પાર્ટી અન-બ્લોક કરો?\', {danger:false})">
                 ' . svg_icon('check', 'me-1') . 'અન-બ્લોક કરો
             </button>
         </form>
@@ -287,7 +287,7 @@ $partyActions .= '
             <input type="hidden" name="party_id" value="<?= $partyId ?>">
             <input type="hidden" name="action" value="unblock">
             <input type="hidden" name="redirect" value="<?= htmlspecialchars($_SERVER['REQUEST_URI']) ?>">
-            <button type="submit" class="btn btn-success px-3 fw-bold" onclick="return confirm('શું તમે આ પાર્ટીને અન-બ્લોક કરવા માંગો છો?')">
+            <button type="submit" class="btn btn-success px-3 fw-bold" onclick="return erpConfirmSubmitButton(event, 'આ પાર્ટી અન-બ્લોક કરો?', {danger:false})">
                 <?= svg_icon('check', 'me-1') ?>અન-બ્લોક કરો
             </button>
         </form>
@@ -621,7 +621,7 @@ $partyActions .= '
                                 <th>ખાતું (Account)</th>
                                 <th>પ્રકાર (Type)</th>
                                 <th>કેટેગરી</th>
-                                <th class="text-end">રકમ (Amount ₹)</th>
+                                <th class="text-end">રકમ (Amt ₹)</th>
                                 <th>પેમેન્ટ મોડ / રેફરન્સ</th>
                                 <th>વિગત / નોંધ</th>
                                 <th>યુઝર</th>
@@ -832,7 +832,8 @@ $partyActions .= '
                                                                         <select name="bank_account_id" class="form-select no-search fw-semibold" required>
                                                                             <option value="">-- ખાતું પસંદ કરો --</option>
                                                                             <?php foreach ($bankAccounts as $acc): ?>
-                                                                                <option value="<?= $acc['id'] ?>"><?= e($acc['account_name']) ?> (Bal: <?= format_inr($acc['current_balance']) ?>)</option>
+                                                                                <?php $accCurr = $acc['currency'] ?? 'INR'; ?>
+                                                                                <option value="<?= $acc['id'] ?>"><?= e($acc['account_name']) ?> (<?= $accCurr ?> - Bal: <?= ($accCurr === 'USD' ? '$ ' . number_format((float)$acc['current_balance'], 2) : format_inr($acc['current_balance'])) ?>)</option>
                                                                             <?php endforeach; ?>
                                                                         </select>
                                                                         <small class="text-muted">જે ખાતામાંથી દલાલીની રકમ આપવાની હોય તે પસંદ કરો.</small>

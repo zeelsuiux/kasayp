@@ -177,6 +177,26 @@ $actionButtons .= '<a href="' . BASE_URL . '/modules/rough_purchase/index.php" c
                         <div class="mt-1"><?= render_process_tag_badge($purchase['process_tag'] ?? 'Assort') ?></div>
                     </div>
                     <div class="col-6 col-md-3">
+                        <small class="text-muted d-block">COLOR TAG (કલર ટેગ)</small>
+                        <div class="mt-1">
+                            <?php if (!empty($purchase['color_tag'])): ?>
+                                <span class="badge bg-warning-subtle text-warning-emphasis border font-mono fs-6"><?= svg_icon('palette', 'me-1', 13) ?><?= e($purchase['color_tag']) ?></span>
+                            <?php else: ?>
+                                <span class="text-muted">—</span>
+                            <?php endif; ?>
+                        </div>
+                    </div>
+                    <div class="col-6 col-md-3">
+                        <small class="text-muted d-block">COLOR DESCRIPTION (વિગત)</small>
+                        <div class="mt-1">
+                            <?php if (!empty($purchase['color_description'])): ?>
+                                <span class="badge bg-light text-dark border fw-semibold"><?= e($purchase['color_description']) ?></span>
+                            <?php else: ?>
+                                <span class="text-muted">—</span>
+                            <?php endif; ?>
+                        </div>
+                    </div>
+                    <div class="col-6 col-md-3">
                         <small class="text-muted d-block">સ્થિતિ (Status)</small>
                         <span class="badge bg-primary-subtle text-primary border"><?= e($purchase['status']) ?></span>
                     </div>

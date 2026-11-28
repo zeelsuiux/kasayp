@@ -74,6 +74,17 @@ function validate_csrf(): bool {
 }
 
 /**
+ * Validate a specific token string or fallback to current request validation
+ */
+function validate_csrf_token(?string $token = null): bool {
+    if ($token !== null && $token !== '') {
+        $sessToken = $_SESSION['csrf_token'] ?? '';
+        return !empty($sessToken) && hash_equals($sessToken, $token);
+    }
+    return validate_csrf();
+}
+
+/**
  * Retrieve flashed old input value for form repopulation
  */
 function old(string $key, mixed $default = ''): mixed {

@@ -16,19 +16,30 @@ require_login();
 $user = current_user();
 $companyBalance = get_total_company_balance();
 
-$pdo = getDbConnection();
-$dueAlertCount = (int)$pdo->query("SELECT 
-    (SELECT COUNT(*) FROM rough_purchases WHERE party_payment_status != 'paid' AND due_date <= DATE_ADD(CURDATE(), INTERVAL 5 DAY)) +
-    (SELECT COUNT(*) FROM polish_purchases WHERE payment_status != 'paid' AND due_date <= DATE_ADD(CURDATE(), INTERVAL 5 DAY)) AS total
-")->fetchColumn();
+try {
+    $fiveDaysLater = date('Y-m-d', strtotime('+5 days'));
+    $dueRough = mongo_count('rough_purchases', [
+        'party_payment_status' => ['$ne' => 'paid'],
+        'due_date' => ['$lte' => $fiveDaysLater]
+    ]);
+    $duePolish = mongo_count('polish_purchases', [
+        'payment_status' => ['$ne' => 'paid'],
+        'due_date' => ['$lte' => $fiveDaysLater]
+    ]);
+    $dueAlertCount = $dueRough + $duePolish;
+} catch (\Throwable $e) {
+    $dueAlertCount = 0;
+}
 
 $initials = strtoupper(substr($user['full_name'] ?? 'U', 0, 1));
 ?>
 <!DOCTYPE html>
-<html lang="gu">
+<html lang="<?= e($user['preferred_language'] ?? 'gu') ?>">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="base-url" content="<?= e(BASE_URL) ?>">
+    <meta name="csrf-token" content="<?= e(get_csrf_token()) ?>">
     <title><?= isset($pageTitle) ? e($pageTitle) . ' | ' : '' ?><?= APP_NAME ?></title>
 
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -102,8 +113,12 @@ $initials = strtoupper(substr($user['full_name'] ?? 'U', 0, 1));
                 </a>
 
                 <div class="dropdown">
-                    <button class="user-profile-btn border-0" type="button" data-bs-toggle="dropdown" aria-expanded="false">
+                    <button class="user-profile-btn border-0 d-flex align-items-center gap-2" type="button" data-bs-toggle="dropdown" aria-expanded="false">
                         <div class="user-avatar-circle"><?= e($initials) ?></div>
+                        <div class="d-none d-lg-block text-start lh-sm me-1">
+                            <div class="fw-semibold text-dark" style="font-size: 0.82rem;"><?= e($user['full_name']) ?></div>
+                            <small class="text-muted" style="font-size: 0.70rem;"><?= e(ucfirst($user['role'])) ?></small>
+                        </div>
                         <?= svg_icon('chevron-down', 'text-muted', 14) ?>
                     </button>
                     <ul class="dropdown-menu dropdown-menu-end shadow-lg border-0 mt-2 p-2" style="border-radius: 16px; min-width: 220px;">
@@ -118,6 +133,7 @@ $initials = strtoupper(substr($user['full_name'] ?? 'U', 0, 1));
                         </li>
                         <li><a class="dropdown-item rounded-2 py-2 d-flex align-items-center gap-2" href="<?= BASE_URL ?>/modules/parties/index.php"><?= svg_icon('users', 'text-primary', 16) ?>પાર્ટી લિસ્ટ</a></li>
                         <li><a class="dropdown-item rounded-2 py-2 d-flex align-items-center gap-2" href="<?= BASE_URL ?>/modules/reports/index.php"><?= svg_icon('chart-pie', 'text-primary', 16) ?>રિપોર્ટ્સ</a></li>
+                        <li><a class="dropdown-item rounded-2 py-2 d-flex align-items-center gap-2" href="<?= BASE_URL ?>/modules/admin/settings.php?tab=language">Language / ભાષા</a></li>
                         <li><a class="dropdown-item rounded-2 py-2 d-flex align-items-center gap-2" href="<?= BASE_URL ?>/modules/admin/backup.php"><?= svg_icon('cloud-arrow-down', 'text-primary', 16) ?>ડેટા બેકઅપ</a></li>
                         <li><hr class="dropdown-divider my-1"></li>
                         <li><a class="dropdown-item rounded-2 py-2 text-danger d-flex align-items-center gap-2" href="<?= BASE_URL ?>/logout.php"><?= svg_icon('right-from-bracket', '', 16) ?>લૉગ આઉટ</a></li>

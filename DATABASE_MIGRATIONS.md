@@ -20,6 +20,23 @@
 |:---:|:---|:---:|:---|
 | **001** | `001_phase1_security_hardening` | 2026-11-18 19:28:50 | Added `login_attempts` table (IP, attempts, locked_until), user `must_change_password` flag, and session activity tracking. |
 | **002** | `002_polish_sales_bulk_upload_fields` | 2026-11-19 10:42:43 | Added `color_tag`, `product_tag`, `details`, `dollar_per_carat`, `dollar_rate` columns to `polish_sales` for Excel/CSV bulk import. |
+| **003** | `003_rough_color_tags_and_descriptions` | 2026-11-20 11:01:03 | Added Rough Color Master tab in Settings (`category='rough'` in `master_color_tags` & `master_color_descriptions`), added `color_tag` and `color_description` columns to `rough_purchases`, pre-seeded 7 rough color tags and 21 standard descriptions, and linked dynamic color selectors in New Rough Purchase. |
+| **004** | `004_polish_color_description_and_visionary_fields` | 2026-11-20 12:28:15 | Added `color_description` VARCHAR(255) to `polish_purchases`, added `color_description` VARCHAR(255) and `total_visionary_price` DECIMAL(15,2) to `polish_stocks` for full 26-column parity across Polish Parcel Purchase and Polish Parcel Stock. |
+| **005** | `005_parcel_polish_jangad_item_fields` | 2026-11-20 15:00:00 | Added `color_description` VARCHAR(255), `clarity` VARCHAR(50), `asking_currency` ENUM('INR','USD'), `asking_rate_usd` DECIMAL(12,2), and `total_amount` DECIMAL(14,2) to `jangad_items` for Parcel Polish Jangad multi-currency and specs tracking. |
+| **006** | `006_gia_jangad_item_shape_and_return_date` | 2026-11-20 15:40:00 | Added `shape` VARCHAR(50) and `expected_return_date` DATE to `jangad_items` for GIA Jangad for sell per-item tracking. |
+| **007** | `007_rough_jangad_item_fields` | 2026-11-20 18:30:00 | Added `rough_purchase_id` INT DEFAULT NULL to `jangad_items` for Rough Jangad lot tracking. |
+| **008** | `008_user_language_preference` | 2026-11-20 23:17:38 | Added per-user `preferred_language` (`en`, `hi`, `gu`) with Gujarati as the default. |
+| **009** | `009_outsource_bill_size_ranges` | 2026-11-21 | Added party-wise Galaxy outsource bill size ranges with Pcs/Weight calculation modes and row amounts. |
+| **011** | `011_galaxy_unit_price_lists` | 2026-11-21 | Added unit-wise Galaxy outsource price-list master/details with size ranges and Per Pcs/Per Weight calculation types. |
+| **012** | `012_factory_type_price_ranges` | 2026-11-21 | Added factory type-wise price ranges for SCAP, Coating, and Normal processing. |
+| **013** | `013_factory_price_calculation_type` | 2026-11-21 | Set Factory SCAP prices to Per Pcs and Coating/Normal prices to Per Weight. |
+| **014** | `014_outsource_boil_service_price` | 2026-11-21 | Added an optional per-carat Boiling price to Outsource Unit profiles. |
+| **015** | `015_outsource_boil_billing` | 2026-11-21 | Added Boiling as a bill service type. |
+| **016** | `016_packet_assigned_factory_type` | 2026-11-21 | Stores the assigned SCAP, Coating, or Normal type on packets for Factory rate calculation. |
+| **017** | `017_account_transaction_party_link` | 2026-11-21 | Adds party association and category fields to finance transactions so party ledgers can show linked Outsource payments. |
+| **018** | `018_outsource_transaction_rate_snapshot` | 2026-11-21 | Saves the applicable service, weight range, rate basis, quantity, and calculated amount with each Outsource packet transaction so later rate edits cannot alter history. |
+| **019** | `019_packet_predicted_polish_weight` | 2026-11-21 | Adds packet-level predicted polish weight, editable only while the packet is in Sarin stage. |
+| **020** | `020_bank_accounts_currency` | 2026-11-23 | Added `currency` ENUM('INR','USD') to `bank_accounts` with default 'INR' to support USD accounts (EEFC) and INR accounts. |
 
 ---
 

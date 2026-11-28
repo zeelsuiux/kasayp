@@ -7,11 +7,28 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/../config/config.php';
+require_once __DIR__ . '/../config/mongodb.php';
 require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/icons.php';
 
 function e(?string $value): string {
     return htmlspecialchars((string)($value ?? ''), ENT_QUOTES, 'UTF-8');
+}
+
+function ui_languages(): array {
+    return [
+        'en' => 'English',
+        'hi' => 'हिन्दी',
+        'gu' => 'ગુજરાતી'
+    ];
+}
+
+function supported_ui_language(string $language): string {
+    return array_key_exists($language, ui_languages()) ? $language : 'gu';
+}
+
+function current_ui_language(): string {
+    return supported_ui_language((string)($_SESSION['preferred_language'] ?? 'gu'));
 }
 
 function format_inr($amount, bool $showSymbol = true): string {
@@ -52,10 +69,10 @@ function set_flash(string $type, string $message): void {
 
 function display_flash(): string {
     $types = [
-        'success' => ['class' => 'bg-success text-white', 'icon' => 'circle-check', 'title' => 'સફળતા (Success)'],
-        'error'   => ['class' => 'bg-danger text-white', 'icon' => 'triangle-exclamation', 'title' => 'ભૂલ (Error)'],
-        'warning' => ['class' => 'bg-warning text-dark', 'icon' => 'circle-exclamation', 'title' => 'ધ્યાન આપો (Warning)'],
-        'info'    => ['class' => 'bg-primary text-white', 'icon' => 'circle-info', 'title' => 'માહિતી (Notice)']
+        'success' => ['class' => 'bg-success text-white', 'icon' => 'circle-check', 'title' => 'સફળ'],
+        'error'   => ['class' => 'bg-danger text-white', 'icon' => 'triangle-exclamation', 'title' => 'ભૂલ'],
+        'warning' => ['class' => 'bg-warning text-dark', 'icon' => 'circle-exclamation', 'title' => 'ચેતવણી'],
+        'info'    => ['class' => 'bg-primary text-white', 'icon' => 'circle-info', 'title' => 'માહિતી']
     ];
 
     $hasToast = false;
@@ -179,17 +196,88 @@ function get_unique_polish_packet_no(PDO $pdo, string $basePktNo): string {
 }
 
 function get_total_company_balance(): float {
+    try {
+        $accounts = mongo_find('bank_accounts', [
+            'status' => 'active',
+            '$or' => [['currency' => null], ['currency' => 'INR']]
+        ]);
+        $total = 0.0;
+        foreach ($accounts as $acc) {
+            $total += (float)($acc['current_balance'] ?? 0);
+        }
+        return $total;
+    } catch (\Throwable $e) {
+        return 0.00;
+    }
+}
+
+function get_total_company_usd_balance(): float {
+    try {
+        $accounts = mongo_find('bank_accounts', [
+            'status' => 'active',
+            'currency' => 'USD'
+        ]);
+        $total = 0.0;
+        foreach ($accounts as $acc) {
+            $total += (float)($acc['current_balance'] ?? 0);
+        }
+        return $total;
+    } catch (\Throwable $e) {
+        return 0.00;
+    }
+}
+
+/**
+ * Validate that a bank or cash account has sufficient balance for an outgoing debit/payment.
+ * 
+ * @param int $bankAccountId
+ * @param float $amountToDebit
+ * @return array ['sufficient' => bool, 'current_balance' => float, 'account_name' => string, 'message' => string]
+ */
+function check_bank_account_balance(int $bankAccountId, float $amountToDebit): array {
+    if ($bankAccountId <= 0 || $amountToDebit <= 0) {
+        return ['sufficient' => true, 'current_balance' => 0.0, 'account_name' => '', 'message' => ''];
+    }
     $pdo = getDbConnection();
-    $stmt = $pdo->query("SELECT SUM(current_balance) as total FROM bank_accounts WHERE status = 'active'");
-    return (float)($stmt->fetchColumn() ?: 0.00);
+    $stmt = $pdo->prepare("SELECT current_balance, account_name, account_type FROM bank_accounts WHERE id = ? FOR UPDATE");
+    $stmt->execute([$bankAccountId]);
+    $acc = $stmt->fetch(PDO::FETCH_ASSOC);
+    if (!$acc) {
+        return [
+            'sufficient' => false,
+            'current_balance' => 0.0,
+            'account_name' => '',
+            'message' => 'પસંદ કરેલું બેંક અથવા રોકડ (Cash) ખાતું મળ્યું નથી.'
+        ];
+    }
+    $bal = (float)$acc['current_balance'];
+    if ($bal < $amountToDebit) {
+        $msg = "ખાતામાં પૂરતી સિલક નથી! '{$acc['account_name']}' માં હાલની સિલક ₹" . number_format($bal, 2) . " છે, જ્યારે ચૂકવવાપાત્ર રકમ ₹" . number_format($amountToDebit, 2) . " છે. સિલક કરતાં વધુ રકમની ચુકવણી થઈ શકે નહીં.";
+        return [
+            'sufficient' => false,
+            'current_balance' => $bal,
+            'account_name' => (string)$acc['account_name'],
+            'message' => $msg
+        ];
+    }
+    return [
+        'sufficient' => true,
+        'current_balance' => $bal,
+        'account_name' => (string)$acc['account_name'],
+        'message' => ''
+    ];
 }
 
 function record_account_transaction(int $bankAccountId, string $type, float $amount, string $relatedType, ?int $relatedId, ?string $refNo, string $date, ?string $notes = '', ?int $userId = null): void {
     if ($bankAccountId <= 0 || $amount <= 0) return;
     $pdo = getDbConnection();
     
-    // Update bank account current balance
+    // Update bank account current balance with strict balance check on debits
     if ($type === 'debit') {
+        $chk = check_bank_account_balance($bankAccountId, $amount);
+        if (!$chk['sufficient']) {
+            throw new \Exception($chk['message']);
+        }
         $upd = $pdo->prepare("UPDATE bank_accounts SET current_balance = current_balance - ? WHERE id = ?");
         $upd->execute([$amount, $bankAccountId]);
     } else {
@@ -333,45 +421,45 @@ function render_finance_tabs(string $activeTab = ''): string {
     $financeTabs = [
         [
             'url'    => BASE_URL . '/modules/finance/index.php',
-            'label'  => 'નાણાકીય હિસાબ (Overview)',
+            'label'  => 'નાણાં Overview',
             'icon'   => 'scale-balanced',
             'active' => ($activeTab === 'overview' || $activeTab === 'index')
         ],
         [
             'url'    => BASE_URL . '/modules/finance/schedule.php',
-            'label'  => 'ચૂકવવા બાકી (Payables Schedule)',
+            'label'  => 'બાકી ચૂકવણી',
             'icon'   => 'calendar-days',
             'count'  => $duePayableCount,
             'active' => ($activeTab === 'schedule' || $activeTab === 'payables')
         ],
         [
             'url'    => BASE_URL . '/modules/finance/receivables.php',
-            'label'  => 'વસૂલવા બાકી (Receivables)',
+            'label'  => 'બાકી વસૂલાત',
             'icon'   => 'hand-holding-dollar',
             'count'  => $dueReceivableCount,
             'active' => ($activeTab === 'receivables')
         ],
         [
             'url'    => BASE_URL . '/modules/finance/transactions.php',
-            'label'  => 'આવક - જાવક રોજમેળ (Cash & Bank Book)',
+            'label'  => 'રોજમેળ',
             'icon'   => 'book-bookmark',
             'active' => ($activeTab === 'transactions')
         ],
         [
             'url'    => BASE_URL . '/modules/finance/accounts.php',
-            'label'  => 'Bank & Cash ખાતાઓ',
+            'label'  => 'બેંક & કેશ',
             'icon'   => 'building-columns',
             'active' => ($activeTab === 'accounts')
         ],
         [
             'url'    => BASE_URL . '/modules/finance/brokerage.php',
-            'label'  => 'દલાલી હિસાબ (Brokerage)',
+            'label'  => 'દલાલી હિસાબ',
             'icon'   => 'handshake',
             'active' => ($activeTab === 'brokerage')
         ],
         [
             'url'    => BASE_URL . '/modules/finance/networth.php',
-            'label'  => 'કંપની નેટવર્થ (Net Worth)',
+            'label'  => 'નેટવર્થ',
             'icon'   => 'chart-line',
             'active' => ($activeTab === 'networth')
         ]
@@ -805,6 +893,17 @@ function generate_kapan_diamonds_from_rough_packets(int $kapanId, string $kapanC
     }
     $generated = [];
 
+    $initialStages = get_active_processing_stages();
+    $initialStage = 'lot';
+    $initialLocation = 'Surat';
+    if (!empty($initialStages)) {
+        $initialStage = (string)($initialStages[0]['stage_code'] ?? 'lot');
+        $initialLocation = trim((string)($initialStages[0]['default_location'] ?? 'Surat'));
+        if ($initialLocation === '') {
+            $initialLocation = 'Surat';
+        }
+    }
+
     $checkExistingStmt = $pdo->prepare("SELECT id, diamond_no, packet_no, weight FROM packets WHERE kapan_id = ? AND diamond_no = ?");
     $checkGlobalStmt = $pdo->prepare("SELECT id, kapan_id FROM packets WHERE packet_no = ? OR barcode = ?");
     
@@ -817,7 +916,7 @@ function generate_kapan_diamonds_from_rough_packets(int $kapanId, string $kapanC
         ) VALUES (
             ?, ?, ?, ?, ?, ?,
             ?, ?, ?, ?, 1, ?, ?, ?,
-            0, 'galaxy', 'Surat', 'in_process', 'available',
+            0, ?, ?, 'in_process', 'available',
             ?, ?
         )
     ");
@@ -920,6 +1019,8 @@ function generate_kapan_diamonds_from_rough_packets(int $kapanId, string $kapanC
                     $indivWeight,
                     $indivWeight,
                     $indivWeight,
+                    $initialStage,
+                    $initialLocation,
                     $originReassortLotId,
                     $originReassortLotNo
                 ]);
@@ -1439,24 +1540,30 @@ function ensure_packets_dynamic_stage_column(): void {
     $checked = true;
 
     $pdo = getDbConnection();
+    $initialStageRows = get_active_processing_stages();
+    $initialStageFallback = !empty($initialStageRows)
+        ? (string)($initialStageRows[0]['stage_code'] ?? 'lot')
+        : 'lot';
+    $initialStageFallbackSql = $pdo->quote($initialStageFallback);
     try {
         $col = $pdo->query("SHOW COLUMNS FROM packets LIKE 'current_stage'")->fetch(PDO::FETCH_ASSOC);
         if ($col && stripos((string)($col['Type'] ?? ''), 'enum') !== false) {
-            $pdo->exec("ALTER TABLE packets MODIFY COLUMN current_stage VARCHAR(50) NOT NULL DEFAULT 'galaxy'");
+            $pdo->exec("ALTER TABLE packets MODIFY COLUMN current_stage VARCHAR(50) NOT NULL DEFAULT " . $initialStageFallbackSql);
         }
 
         // Recover any packets whose stage became empty due to old ENUM truncation
         $emptyCnt = (int)$pdo->query("SELECT COUNT(*) FROM packets WHERE current_stage = '' OR current_stage IS NULL")->fetchColumn();
         if ($emptyCnt > 0) {
-            $pdo->exec("
+            $repairSql = "
                 UPDATE packets p
                 SET p.current_stage = COALESCE(
                     NULLIF((SELECT pph.stage FROM packet_process_history pph WHERE pph.packet_id = p.id AND pph.stage IS NOT NULL AND pph.stage != '' ORDER BY pph.id DESC LIMIT 1), ''),
                     NULLIF((SELECT dsh.stage_code FROM diamond_stage_history dsh WHERE dsh.packet_id = p.id AND dsh.stage_code IS NOT NULL AND dsh.stage_code != '' ORDER BY dsh.id DESC LIMIT 1), ''),
-                    'galaxy'
+                    " . $initialStageFallbackSql . "
                 )
                 WHERE p.current_stage = '' OR p.current_stage IS NULL
-            ");
+            ";
+            $pdo->exec($repairSql);
         }
 
         // Auto-ensure stage history and jangad assignments columns
@@ -1472,6 +1579,10 @@ function ensure_packets_dynamic_stage_column(): void {
             ADD COLUMN IF NOT EXISTS loss_weight DECIMAL(10,3) DEFAULT 0.000,
             ADD COLUMN IF NOT EXISTS other_diff_weight DECIMAL(10,3) DEFAULT 0.000,
             ADD COLUMN IF NOT EXISTS diff_classification VARCHAR(50) DEFAULT 'none';
+        ");
+        $pdo->exec("
+            ALTER TABLE packets
+            ADD COLUMN IF NOT EXISTS predicted_polish_weight DECIMAL(10,3) DEFAULT NULL;
         ");
     } catch (Exception $e) {
         // Non-fatal fallback
@@ -1503,6 +1614,376 @@ function get_active_processing_stages(): array {
             ['stage_code' => 'polish_stock', 'stage_name' => 'Polish Stock', 'sort_order' => 12]
         ];
     }
+}
+
+function get_processing_stage_party_role(array $stage): ?string {
+    $stageCode = strtolower(trim((string)($stage['stage_code'] ?? '')));
+    $defaultCategory = strtolower(trim((string)($stage['default_category'] ?? '')));
+
+    return match (true) {
+        $stageCode === 'galaxy' => 'outsource_galaxy',
+        $stageCode === 'sarin' => 'outsource_sarin',
+        in_array($stageCode, ['ls', 'laser', 'laser_sawing', 'sawing'], true) => 'outsource_ls',
+        in_array($stageCode, ['factory', 'outsource_factory', 'mfg', 'mfg_polish', 'polishing', 'faceting', 'repairing', 'repairing_polished', 'repair'], true) => 'outsource_factory',
+        in_array($stageCode, ['lab_gia', 'gia', 'lab', 'qc_galaxy', 'final_checking', 'qc'], true) => 'lab_gia',
+        in_array($defaultCategory, ['outsource_galaxy', 'outsource_ls', 'outsource_factory', 'lab_gia'], true) => $defaultCategory,
+        $stageCode !== '' => 'stage_' . $stageCode,
+        default => null,
+    };
+}
+
+function get_outsource_service_type_for_stage(array $stage): string {
+    $stageCode = strtolower(trim((string)($stage['stage_code'] ?? '')));
+    if (in_array($stageCode, ['repairing', 'repairing_polished', 'repair'], true)) {
+        return 'repairing';
+    }
+    $requiredRole = get_processing_stage_party_role($stage);
+
+    return match ($requiredRole) {
+        'outsource_galaxy' => $stageCode === 'qc_galaxy' ? 'qc_galaxy' : 'galaxy',
+        'outsource_ls' => 'ls',
+        'outsource_factory' => 'factory',
+        'outsource_sarin' => 'sarin',
+        'lab_gia' => in_array($stageCode, ['qc_galaxy', 'final_checking', 'qc'], true) ? 'qc_galaxy' : 'lab_gia',
+        default => $stageCode === 'boil' ? 'boil' : '',
+    };
+}
+
+function find_outsource_packet_price_range(array $priceRanges, float $weight, string $factoryType = 'normal'): ?array {
+    $factoryRanges = [];
+    foreach ($priceRanges as $priceRange) {
+        if (($priceRange['factory_type'] ?? 'normal') !== $factoryType) {
+            continue;
+        }
+
+        $factoryRanges[] = $priceRange;
+        if ($weight >= (float)$priceRange['size_min'] && $weight < (float)$priceRange['size_max']) {
+            return $priceRange;
+        }
+    }
+
+    $roundedWeight = round($weight, 3);
+    foreach ($factoryRanges as $priceRange) {
+        if ($weight >= (float)$priceRange['size_min']
+            && $roundedWeight === round((float)$priceRange['size_max'], 3)) {
+            return $priceRange;
+        }
+    }
+
+    return null;
+}
+
+function calculate_outsource_packet_pricing(
+    array $priceRanges,
+    string $serviceType,
+    float $weight,
+    int $pcs,
+    string $factoryType = '',
+    float $boilRate = 0.0
+): array {
+    $rate = null;
+    $rateBasis = '';
+    $amount = null;
+    $note = '';
+
+    if ($serviceType === 'repairing') {
+        $rate = 0.0;
+        $rateBasis = 'Pcs';
+        $amount = 0.0;
+        $note = 'રિપેરિંગનો કોઈ વધારાનો ચાર્જ નથી (No extra charges)';
+    } elseif ($serviceType === 'boil') {
+        if ($boilRate > 0) {
+            $rate = $boilRate;
+            $rateBasis = 'Ct';
+            $amount = round($weight * $boilRate, 2);
+        } else {
+            $note = 'Boiling ભાવ સેટ નથી';
+        }
+    } elseif (in_array($serviceType, ['galaxy', 'qc_galaxy', 'factory', 'ls', 'sarin'], true)) {
+        if ($serviceType === 'factory' && !in_array($factoryType, ['scap', 'coating', 'normal'], true)) {
+            // Auto fallback to 'normal' or first available type in ranges
+            $fallbackType = 'normal';
+            if (!empty($priceRanges)) {
+                $types = array_values(array_unique(array_filter(array_column($priceRanges, 'factory_type'))));
+                if (!empty($types)) {
+                    $fallbackType = in_array('normal', $types, true) ? 'normal' : $types[0];
+                }
+            }
+            $factoryType = $fallbackType;
+        }
+        $priceType = $serviceType === 'factory' ? $factoryType : 'normal';
+        $matchedRange = find_outsource_packet_price_range($priceRanges, $weight, $priceType);
+
+        if ($matchedRange) {
+            $rate = (float)$matchedRange['price'];
+            $rateBasis = ($matchedRange['calculation_type'] ?? 'weight') === 'pcs' ? 'Pcs' : 'Ct';
+            $amount = round(($rateBasis === 'Pcs' ? $pcs : $weight) * $rate, 2);
+        } else {
+            $note = 'આ વજનની rate range નથી';
+        }
+    } else {
+        $note = 'આ service માટે rate list નથી';
+    }
+
+    return [
+        'rate' => $rate,
+        'rate_basis' => $rateBasis,
+        'amount' => $amount,
+        'note' => $note,
+    ];
+}
+
+function resolve_outsource_factory_type(
+    PDO $pdo,
+    int $partyId,
+    float $weight,
+    string $requestedType = ''
+): array {
+    $requestedType = strtolower(trim($requestedType));
+    if (!in_array($requestedType, ['scap', 'coating', 'normal'], true)) {
+        $requestedType = '';
+    }
+
+    $stmt = $pdo->prepare("
+        SELECT d.factory_type, d.size_min, d.size_max
+        FROM galaxy_price_lists pl
+        JOIN galaxy_price_list_details d ON d.price_list_id = pl.id
+        WHERE pl.party_id = ?
+          AND pl.service_type = 'factory'
+          AND pl.status = 'active'
+        ORDER BY d.serial_no ASC, d.size_min ASC
+    ");
+    $stmt->execute([$partyId]);
+    $matchedTypes = [];
+
+    foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $range) {
+        $type = strtolower(trim((string)($range['factory_type'] ?? '')));
+        if (!in_array($type, ['scap', 'coating', 'normal'], true)) continue;
+        $min = (float)$range['size_min'];
+        $max = (float)$range['size_max'];
+        if ($weight >= $min && $weight <= $max && !in_array($type, $matchedTypes, true)) {
+            $matchedTypes[] = $type;
+        }
+    }
+
+    if ($requestedType !== '' && in_array($requestedType, $matchedTypes, true)) {
+        return ['type' => $requestedType, 'matched_types' => $matchedTypes, 'needs_selection' => false];
+    }
+
+    if (count($matchedTypes) === 1) {
+        return ['type' => $matchedTypes[0], 'matched_types' => $matchedTypes, 'needs_selection' => false];
+    }
+
+    if (count($matchedTypes) > 1) {
+        $defaultType = in_array('normal', $matchedTypes, true) ? 'normal' : $matchedTypes[0];
+        return ['type' => ($requestedType !== '' ? $requestedType : $defaultType), 'matched_types' => $matchedTypes, 'needs_selection' => false];
+    }
+
+    return ['type' => ($requestedType !== '' ? $requestedType : 'normal'), 'matched_types' => [], 'needs_selection' => false];
+}
+
+function get_outsource_packet_rate_snapshot(
+    PDO $pdo,
+    int $partyId,
+    array $stage,
+    float $weight,
+    int $pcs,
+    string $factoryType = ''
+): ?array {
+    $stageCode = strtolower(trim((string)($stage['stage_code'] ?? '')));
+    if (in_array($stageCode, ['repairing', 'repairing_polished', 'repair'], true)) {
+        return [
+            'version' => 1,
+            'service_type' => 'repairing',
+            'range_min' => 0.0,
+            'range_max' => 0.0,
+            'factory_type' => $factoryType ?: 'normal',
+            'calculation_type' => 'pcs',
+            'rate' => 0.0,
+            'pcs' => max(1, $pcs),
+            'weight' => $weight,
+            'amount' => 0.0,
+            'note' => 'રિપેરિંગનો કોઈ વધારાનો ચાર્જ નથી (Free Repairing)',
+        ];
+    }
+
+    $serviceType = get_outsource_service_type_for_stage($stage);
+    if ($partyId <= 0 || $weight < 0 || $pcs < 0 || $serviceType === '') {
+        return null;
+    }
+
+    $priceRanges = [];
+    $boilRate = 0.0;
+    if ($serviceType === 'boil') {
+        $partyStmt = $pdo->prepare("SELECT boil_price_per_carat FROM parties WHERE id = ? LIMIT 1");
+        $partyStmt->execute([$partyId]);
+        $boilRate = max(0.0, (float)$partyStmt->fetchColumn());
+    } elseif (in_array($serviceType, ['galaxy', 'qc_galaxy', 'factory', 'ls', 'sarin'], true)) {
+        if ($serviceType === 'factory' && !in_array($factoryType, ['scap', 'coating', 'normal'], true)) {
+            $factoryType = 'normal';
+        }
+        $priceType = $serviceType === 'factory' ? $factoryType : 'normal';
+        $rangeStmt = $pdo->prepare("
+            SELECT d.size_min, d.size_max, d.factory_type, d.price, d.calculation_type
+            FROM galaxy_price_lists pl
+            JOIN galaxy_price_list_details d ON d.price_list_id = pl.id
+            WHERE pl.party_id = ?
+              AND pl.service_type = ?
+              AND pl.status = 'active'
+              AND d.factory_type = ?
+            ORDER BY d.serial_no ASC, d.size_min ASC
+        ");
+        $rangeStmt->execute([$partyId, $serviceType, $priceType]);
+        $availableRanges = $rangeStmt->fetchAll(PDO::FETCH_ASSOC);
+
+        // Fallback: If this specific party has no price list for this service, check any active price list for this service_type
+        if (empty($availableRanges)) {
+            $fallbackStmt = $pdo->prepare("
+                SELECT d.size_min, d.size_max, d.factory_type, d.price, d.calculation_type
+                FROM galaxy_price_lists pl
+                JOIN galaxy_price_list_details d ON d.price_list_id = pl.id
+                WHERE pl.service_type = ?
+                  AND pl.status = 'active'
+                  AND d.factory_type = ?
+                ORDER BY pl.id ASC, d.serial_no ASC, d.size_min ASC
+            ");
+            $fallbackStmt->execute([$serviceType, $priceType]);
+            $availableRanges = $fallbackStmt->fetchAll(PDO::FETCH_ASSOC);
+        }
+
+        $matchedRange = find_outsource_packet_price_range($availableRanges, $weight, $priceType);
+        if ($matchedRange) {
+            $priceRanges[] = $matchedRange;
+        }
+    }
+
+    $pricing = calculate_outsource_packet_pricing($priceRanges, $serviceType, $weight, $pcs, $factoryType, $boilRate);
+    $range = $priceRanges[0] ?? [];
+    return [
+        'version' => 1,
+        'service_type' => $serviceType,
+        'range_min' => isset($range['size_min']) ? (float)$range['size_min'] : null,
+        'range_max' => isset($range['size_max']) ? (float)$range['size_max'] : null,
+        'factory_type' => $serviceType === 'factory' ? $factoryType : null,
+        'calculation_type' => $pricing['rate'] === null ? null : ($pricing['rate_basis'] === 'Pcs' ? 'pcs' : 'weight'),
+        'rate' => $pricing['rate'],
+        'pcs' => $pcs,
+        'weight' => round($weight, 3),
+        'amount' => $pricing['amount'],
+        'note' => $pricing['note'],
+    ];
+}
+
+function get_party_processing_roles(array $party): array {
+    $roles = $party['roles'] ?? [];
+    if (is_string($roles)) {
+        $roles = json_decode($roles, true);
+    }
+    if (!is_array($roles)) {
+        $roles = [];
+    }
+
+    $roles = array_values(array_filter($roles, 'is_string'));
+    $roles = array_map(static fn(string $role): string => match ($role) {
+        'sarin', 'stage_sarin' => 'outsource_sarin',
+        default => $role,
+    }, $roles);
+    if ($roles === []) {
+        $legacyRole = match (strtolower(trim((string)($party['party_type'] ?? '')))) {
+            'outsource_galaxy', 'galaxy' => 'outsource_galaxy',
+            'outsource_ls', 'ls' => 'outsource_ls',
+            'outsource_factory', 'factory' => 'outsource_factory',
+            'outsource_sarin', 'sarin' => 'outsource_sarin',
+            'lab_gia', 'lab' => 'lab_gia',
+            default => '',
+        };
+        if ($legacyRole !== '') {
+            $roles[] = $legacyRole;
+        }
+    }
+
+    return array_values(array_unique($roles));
+}
+
+function party_can_handle_processing_stage(array $party, array $stage): bool {
+    $requiredRole = get_processing_stage_party_role($stage);
+    return $requiredRole === null || in_array($requiredRole, get_party_processing_roles($party), true);
+}
+
+/**
+ * Find the factory party a diamond/packet was previously sent to for manufacturing/polishing.
+ * Used when diamond transitions into "REPAIRING POLISHED" (repairing) stage.
+ */
+function get_packet_previous_factory(PDO $pdo, int $packetId): ?array {
+    if ($packetId <= 0) {
+        return null;
+    }
+
+    // 1. First priority: Check diamond_stage_history specifically where stage was factory/mfg
+    $stmt = $pdo->prepare("
+        SELECT dsh.party_id, COALESCE(pt.party_name, dsh.party_name) AS party_name, pt.city
+        FROM diamond_stage_history dsh
+        LEFT JOIN parties pt ON dsh.party_id = pt.id
+        WHERE dsh.packet_id = ?
+          AND dsh.stage_code IN ('factory', 'outsource_factory', 'mfg', 'mfg_polish', 'polishing', 'faceting')
+          AND dsh.party_id IS NOT NULL AND dsh.party_id > 0
+        ORDER BY dsh.id DESC
+        LIMIT 1
+    ");
+    $stmt->execute([$packetId]);
+    $res = $stmt->fetch(PDO::FETCH_ASSOC);
+    if ($res && !empty($res['party_id'])) {
+        return [
+            'party_id' => (int)$res['party_id'],
+            'party_name' => (string)($res['party_name'] ?? ''),
+            'city' => (string)($res['city'] ?? 'Surat'),
+        ];
+    }
+
+    // 2. Second priority: Check packet_process_history where stage was factory/mfg
+    $stmt2 = $pdo->prepare("
+        SELECT ph.party_id, pt.party_name, pt.city
+        FROM packet_process_history ph
+        LEFT JOIN parties pt ON ph.party_id = pt.id
+        WHERE ph.packet_id = ?
+          AND ph.stage IN ('factory', 'outsource_factory', 'mfg', 'mfg_polish', 'polishing', 'faceting')
+          AND ph.party_id IS NOT NULL AND ph.party_id > 0
+        ORDER BY ph.id DESC
+        LIMIT 1
+    ");
+    $stmt2->execute([$packetId]);
+    $res2 = $stmt2->fetch(PDO::FETCH_ASSOC);
+    if ($res2 && !empty($res2['party_id'])) {
+        return [
+            'party_id' => (int)$res2['party_id'],
+            'party_name' => (string)($res2['party_name'] ?? ''),
+            'city' => (string)($res2['city'] ?? 'Surat'),
+        ];
+    }
+
+    // 3. Third priority: Any stage history where party had outsource_factory role and stage was not polished/stock/office
+    $stmt3 = $pdo->prepare("
+        SELECT dsh.party_id, COALESCE(pt.party_name, dsh.party_name) AS party_name, pt.city
+        FROM diamond_stage_history dsh
+        JOIN parties pt ON dsh.party_id = pt.id
+        WHERE dsh.packet_id = ?
+          AND dsh.stage_code NOT IN ('polished', 'polish_stock', 'polish_return', 'lot', 'boil')
+          AND (pt.party_type = 'outsource_factory' OR pt.roles LIKE '%outsource_factory%')
+          AND dsh.party_id IS NOT NULL AND dsh.party_id > 0
+        ORDER BY dsh.id DESC
+        LIMIT 1
+    ");
+    $stmt3->execute([$packetId]);
+    $res3 = $stmt3->fetch(PDO::FETCH_ASSOC);
+    if ($res3 && !empty($res3['party_id'])) {
+        return [
+            'party_id' => (int)$res3['party_id'],
+            'party_name' => (string)($res3['party_name'] ?? ''),
+            'city' => (string)($res3['city'] ?? 'Surat'),
+        ];
+    }
+
+    return null;
 }
 
 /**
@@ -1767,7 +2248,8 @@ function record_diamond_stage_assignment(
     int|float $assignmentId = 0,
     float|int $givenWeight = 0.0,
     string $outgoingLoc = '',
-    string $notes = ''
+    string $notes = '',
+    string $returnDate = ''
 ): int {
     $pdo = getDbConnection();
     $assignmentId = (int)$assignmentId;
@@ -1787,6 +2269,7 @@ function record_diamond_stage_assignment(
     }
 
     $destLoc = !empty($outgoingLoc) ? $outgoingLoc : ($partyName ? "Party: {$partyName}" : "Process: {$stageName}");
+    $validReturnDate = preg_match('/^\d{4}-\d{2}-\d{2}$/', $returnDate) ? $returnDate : null;
 
     // Update packets current location and stage (preserve finished polish status)
     $pktTargetStatus = ($stageCode === 'polish_stock') ? 'in_polish_stock' : 'in_process';
@@ -1805,18 +2288,18 @@ function record_diamond_stage_assignment(
             packet_id, diamond_no, stage_code, stage_name, party_id, party_name,
             jangad_id, jangad_no, assignment_id, given_weight, received_weight,
             difference_weight, pending_weight, diff_classification,
-            assigned_date, outgoing_location, receiving_location, status, notes, created_at
+            assigned_date, return_date, outgoing_location, receiving_location, status, notes, created_at
         ) VALUES (
             ?, ?, ?, ?, ?, ?,
-            ?, ?, ?, ?, 0.000,
-            0.000, ?, 'pending',
-            CURDATE(), ?, '', 'in_process', ?, NOW()
+            ?, ?, ?, ?, ?,
+            0.000, 0.000, 'pending',
+            CURDATE(), ?, ?, '', 'in_process', ?, NOW()
         )
     ");
     $insHist->execute([
         $packetId, $dNo, $stageCode, $stageName, $partyId, $partyName,
         $jangadId, $jangadNo, $assignmentId, $givenWeight,
-        $givenWeight, $destLoc, $notes
+        $givenWeight, $validReturnDate, $destLoc, $notes
     ]);
 
     return (int)$pdo->lastInsertId();
@@ -1836,7 +2319,8 @@ function record_diamond_stage_return(
     float $topsWeight = 0.0,
     float $otherWeight = 0.0,
     string $receivingLoc = 'Surat Stock',
-    string $notes = ''
+    string $notes = '',
+    string $returnDate = ''
 ): bool {
     $pdo = getDbConnection();
 
@@ -1863,6 +2347,7 @@ function record_diamond_stage_return(
     }
 
     $pendingWeight = ($diffClassification === 'pending') ? $diffWeight : 0.0;
+    $validReturnDate = preg_match('/^\d{4}-\d{2}-\d{2}$/', $returnDate) ? $returnDate : null;
 
     // 1. Update diamond master with the new received weight
     $updPkt = $pdo->prepare("
@@ -1886,7 +2371,7 @@ function record_diamond_stage_return(
                 loss_weight = ?,
                 tops_weight = ?,
                 other_weight = ?,
-                return_date = CURDATE(),
+                return_date = COALESCE(?, return_date),
                 receiving_location = ?,
                 status = 'completed',
                 notes = CONCAT(IFNULL(notes, ''), ' ', ?)
@@ -1895,7 +2380,7 @@ function record_diamond_stage_return(
         $updHist->execute([
             $receivedWeight, $diffWeight, $pendingWeight, $diffClassification,
             $lossWeight, $topsWeight, $otherWeight,
-            $receivingLoc, $notes, $historyRow['id']
+            $validReturnDate, $receivingLoc, $notes, $historyRow['id']
         ]);
     } else {
         // Direct record if no previous assignment record
@@ -1907,7 +2392,7 @@ function record_diamond_stage_return(
             ) VALUES (
                 ?, ?, ?, ?, ?, ?,
                 ?, ?, ?, ?, ?, ?,
-                CURDATE(), CURDATE(), 'Surat Stock', ?, 'completed', ?, NOW()
+                CURDATE(), ?, 'Surat Stock', ?, 'completed', ?, NOW()
             )
         ");
         $dStmt = $pdo->prepare("SELECT diamond_no, packet_no FROM packets WHERE id = ?");
@@ -1918,7 +2403,7 @@ function record_diamond_stage_return(
         $insHist->execute([
             $packetId, $dNo, $stageCode, ucfirst(str_replace('_', ' ', $stageCode)),
             $givenWeight, $receivedWeight, $diffWeight, $pendingWeight, $diffClassification,
-            $lossWeight, $topsWeight, $otherWeight, $receivingLoc, $notes
+            $lossWeight, $topsWeight, $otherWeight, $validReturnDate, $receivingLoc, $notes
         ]);
     }
 
@@ -2087,7 +2572,7 @@ function sync_all_completed_packets_to_polish_stock(): void {
 /**
  * Fetch all ready Polish Diamonds (Completed Mfg + Purchased) eligible for Sales Jangad.
  */
-function get_ready_polish_stocks_for_jangad(array $includeStockIds = []): array {
+function get_ready_polish_stocks_for_jangad(array $includeStockIds = [], ?string $stockTypeFilter = null): array {
     sync_all_completed_packets_to_polish_stock();
     $pdo = getDbConnection();
 
@@ -2097,15 +2582,24 @@ function get_ready_polish_stocks_for_jangad(array $includeStockIds = []): array 
         $extraClause = ' OR ps.id IN (' . implode(',', $includeIds) . ')';
     }
 
+    $typeClause = '';
+    if ($stockTypeFilter === 'gia') {
+        $typeClause = " AND (ps.stock_type = 'gia_single' OR (ps.gia_number IS NOT NULL AND TRIM(ps.gia_number) != ''))";
+    } elseif ($stockTypeFilter === 'parcel') {
+        $typeClause = " AND (ps.stock_type = 'parcel' OR (ps.stock_type != 'gia_single' AND (ps.gia_number IS NULL OR TRIM(ps.gia_number) = '')))";
+    }
+
     $sql = "
         SELECT ps.*, k.kapan_code, k.kapan_name, pp.purchase_no,
+               pp.dollar_per_carat as pur_dollar_per_carat, pp.dollar_rate as pur_dollar_rate,
+               pp.payment_currency as pur_currency, pp.color_description as pp_color_description,
                p.id as linked_packet_id, p.diamond_no, p.barcode
         FROM polish_stocks ps
         LEFT JOIN kapans k ON ps.kapan_id = k.id
         LEFT JOIN polish_purchases pp ON ps.polish_purchase_id = pp.id
         LEFT JOIN packets p ON p.polish_stock_id = ps.id
-        WHERE (ps.available_pcs > 0 AND ps.available_weight > 0 AND ps.status IN ('available', 'partially_on_jangad'))
-              {$extraClause}
+        WHERE ((ps.available_pcs > 0 AND ps.available_weight > 0 AND ps.status IN ('available', 'partially_on_jangad')) {$extraClause})
+              {$typeClause}
         ORDER BY ps.id DESC
     ";
     return $pdo->query($sql)->fetchAll(PDO::FETCH_ASSOC);
@@ -2123,43 +2617,66 @@ function ensure_jangad_sales_columns(): void {
     $checked = true;
 
     $pdo = getDbConnection();
-    $checks = [
-        ['jangad_vouchers', 'sold_pcs', 'INT NOT NULL DEFAULT 0 AFTER total_weight'],
-        ['jangad_vouchers', 'sold_weight', 'DECIMAL(10,3) NOT NULL DEFAULT 0.000 AFTER sold_pcs'],
-        ['jangad_items', 'kapan_id', 'INT DEFAULT NULL AFTER polish_stock_id'],
-        ['jangad_items', 'sold_pcs', 'INT NOT NULL DEFAULT 0 AFTER issued_weight'],
-        ['jangad_items', 'sold_weight', 'DECIMAL(10,3) NOT NULL DEFAULT 0.000 AFTER sold_pcs'],
-        ['jangad_items', 'polish_sale_id', 'INT DEFAULT NULL AFTER sold_weight'],
-        ['polish_sales', 'jangad_id', 'INT DEFAULT NULL AFTER polish_stock_id'],
-        ['polish_sales', 'jangad_item_id', 'INT DEFAULT NULL AFTER jangad_id'],
-    ];
-
-    $colStmt = $pdo->prepare("
-        SELECT COUNT(*)
-        FROM INFORMATION_SCHEMA.COLUMNS
-        WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?
-    ");
-
-    foreach ($checks as [$tbl, $col, $def]) {
-        try {
-            $colStmt->execute([$tbl, $col]);
-            if ((int)$colStmt->fetchColumn() === 0) {
-                $pdo->exec("ALTER TABLE `{$tbl}` ADD COLUMN `{$col}` {$def}");
-            }
-        } catch (\Throwable $e) {
-            // Ignore non-fatal schema check issues
-        }
-    }
-
     try {
-        $pdo->exec("
-            UPDATE jangad_items ji
-            JOIN polish_stocks ps ON ji.polish_stock_id = ps.id
-            SET ji.kapan_id = ps.kapan_id
-            WHERE ji.kapan_id IS NULL AND ps.kapan_id IS NOT NULL
-        ");
+        $driver = $pdo->getAttribute(PDO::ATTR_DRIVER_NAME);
+        if ($driver === 'mysql') {
+            $checks = [
+                ['jangad_vouchers', 'sold_pcs', 'INT NOT NULL DEFAULT 0 AFTER total_weight'],
+                ['jangad_vouchers', 'sold_weight', 'DECIMAL(10,3) NOT NULL DEFAULT 0.000 AFTER sold_pcs'],
+                ['jangad_items', 'kapan_id', 'INT DEFAULT NULL AFTER polish_stock_id'],
+                ['jangad_items', 'rough_purchase_id', 'INT DEFAULT NULL AFTER kapan_id'],
+                ['jangad_items', 'color_description', 'VARCHAR(255) DEFAULT NULL AFTER description'],
+                ['jangad_items', 'color_tag', 'VARCHAR(50) DEFAULT NULL AFTER color_description'],
+                ['jangad_items', 'clarity', 'VARCHAR(50) DEFAULT NULL AFTER color_tag'],
+                ['jangad_items', 'shape', 'VARCHAR(50) DEFAULT NULL AFTER clarity'],
+                ['jangad_items', 'length_mm', 'DECIMAL(8,2) DEFAULT NULL AFTER shape'],
+                ['jangad_items', 'width_mm', 'DECIMAL(8,2) DEFAULT NULL AFTER length_mm'],
+                ['jangad_items', 'depth_mm', 'DECIMAL(8,2) DEFAULT NULL AFTER width_mm'],
+                ['jangad_items', 'polish', 'VARCHAR(50) DEFAULT NULL AFTER depth_mm'],
+                ['jangad_items', 'symmetry', 'VARCHAR(50) DEFAULT NULL AFTER polish'],
+                ['jangad_items', 'ratio', 'DECIMAL(6,2) DEFAULT NULL AFTER symmetry'],
+                ['jangad_items', 'depth_percentage', 'DECIMAL(6,2) DEFAULT NULL AFTER ratio'],
+                ['jangad_items', 'sold_pcs', 'INT NOT NULL DEFAULT 0 AFTER issued_weight'],
+                ['jangad_items', 'sold_weight', 'DECIMAL(10,3) NOT NULL DEFAULT 0.000 AFTER sold_pcs'],
+                ['jangad_items', 'polish_sale_id', 'INT DEFAULT NULL AFTER sold_weight'],
+                ['jangad_items', 'asking_currency', "ENUM('INR','USD') NOT NULL DEFAULT 'INR' AFTER charges"],
+                ['jangad_items', 'asking_rate_usd', 'DECIMAL(12,2) DEFAULT 0.00 AFTER asking_currency'],
+                ['jangad_items', 'total_amount', 'DECIMAL(14,2) DEFAULT 0.00 AFTER asking_rate_usd'],
+                ['jangad_items', 'expected_return_date', 'DATE DEFAULT NULL AFTER total_amount'],
+                ['polish_sales', 'jangad_id', 'INT DEFAULT NULL AFTER polish_stock_id'],
+                ['polish_sales', 'jangad_item_id', 'INT DEFAULT NULL AFTER jangad_id'],
+            ];
+
+            $colStmt = $pdo->prepare("
+                SELECT COUNT(*)
+                FROM INFORMATION_SCHEMA.COLUMNS
+                WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?
+            ");
+
+            foreach ($checks as [$tbl, $col, $def]) {
+                try {
+                    $colStmt->execute([$tbl, $col]);
+                    if ((int)$colStmt->fetchColumn() === 0) {
+                        $pdo->exec("ALTER TABLE `{$tbl}` ADD COLUMN `{$col}` {$def}");
+                    }
+                } catch (\Throwable $e) {
+                    // Ignore non-fatal schema check issues
+                }
+            }
+
+            try {
+                $pdo->exec("
+                    UPDATE jangad_items ji
+                    JOIN polish_stocks ps ON ji.polish_stock_id = ps.id
+                    SET ji.kapan_id = ps.kapan_id
+                    WHERE ji.kapan_id IS NULL AND ps.kapan_id IS NOT NULL
+                ");
+            } catch (\Throwable $e) {
+                // Ignore if backfill not needed
+            }
+        }
     } catch (\Throwable $e) {
-        // Ignore if backfill not needed
+        // Safe fallback
     }
 }
 
@@ -2277,6 +2794,24 @@ function apply_jangad_item_return_to_kapan(int $itemId, int $jangadId, int $retP
             ")->execute([$newAvailPcs, $newAvailWt, $resolvedKapanId, $stkId]);
 
             reconcile_polish_stock_status($stkId);
+        }
+    }
+
+    // Restore returned quantity back into rough_purchases stock if rough packet
+    if (!empty($item['rough_purchase_id'])) {
+        $rpId = (int)$item['rough_purchase_id'];
+        $rpStmt = $pdo->prepare("SELECT available_pcs, available_weight FROM rough_purchases WHERE id = ? FOR UPDATE");
+        $rpStmt->execute([$rpId]);
+        $rp = $rpStmt->fetch(PDO::FETCH_ASSOC);
+        if ($rp) {
+            $newAvailPcs = (int)$rp['available_pcs'] + $retPcs;
+            $newAvailWt  = round((float)$rp['available_weight'] + $retWt, 3);
+            $pdo->prepare("
+                UPDATE rough_purchases SET
+                    available_pcs = ?,
+                    available_weight = ?
+                WHERE id = ?
+            ")->execute([$newAvailPcs, $newAvailWt, $rpId]);
         }
     }
 
@@ -2442,76 +2977,85 @@ function ensure_boil_reassort_columns(): void {
     }
 
     // Ensure packets.status & polish_stocks.status support 'reassorted'
-    $enumChecks = [
-        ['packets', 'status', 'reassorted', "ALTER TABLE packets MODIFY COLUMN status ENUM('in_process','boil_ready','in_polish_stock','sold','reassorted') DEFAULT 'in_process'"],
-        ['polish_stocks', 'status', 'reassorted', "ALTER TABLE polish_stocks MODIFY COLUMN status ENUM('available','on_jangad','partially_on_jangad','sold','reassorted') DEFAULT 'available'"],
-    ];
-    $colTypeStmt = $pdo->prepare("SELECT COLUMN_TYPE, IS_NULLABLE FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?");
-    foreach ($enumChecks as [$tbl, $col, $val, $alterSql]) {
-        try {
-            $colTypeStmt->execute([$tbl, $col]);
-            $meta = $colTypeStmt->fetch(PDO::FETCH_ASSOC);
-            if ($meta && stripos((string)$meta['COLUMN_TYPE'], $val) === false) {
-                $pdo->exec($alterSql);
-            }
-        } catch (\Throwable $e) {
-            // Safe fallback
-        }
-    }
-
-    // Allow assort_tasks.rough_purchase_id to be NULL for Boil Re-Assort tasks
     try {
-        $colTypeStmt->execute(['assort_tasks', 'rough_purchase_id']);
-        $meta = $colTypeStmt->fetch(PDO::FETCH_ASSOC);
-        if ($meta && strtoupper((string)$meta['IS_NULLABLE']) === 'NO') {
-            $pdo->exec("ALTER TABLE assort_tasks MODIFY COLUMN rough_purchase_id INT NULL DEFAULT NULL");
+        $driver = $pdo->getAttribute(PDO::ATTR_DRIVER_NAME);
+        if ($driver === 'mysql') {
+            $enumChecks = [
+                ['packets', 'status', 'reassorted', "ALTER TABLE packets MODIFY COLUMN status ENUM('in_process','boil_ready','in_polish_stock','sold','reassorted') DEFAULT 'in_process'"],
+                ['polish_stocks', 'status', 'reassorted', "ALTER TABLE polish_stocks MODIFY COLUMN status ENUM('available','on_jangad','partially_on_jangad','sold','reassorted') DEFAULT 'available'"],
+            ];
+            $colTypeStmt = $pdo->prepare("SELECT COLUMN_TYPE, IS_NULLABLE FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?");
+            foreach ($enumChecks as [$tbl, $col, $val, $alterSql]) {
+                try {
+                    $colTypeStmt->execute([$tbl, $col]);
+                    $meta = $colTypeStmt->fetch(PDO::FETCH_ASSOC);
+                    if ($meta && stripos((string)$meta['COLUMN_TYPE'], $val) === false) {
+                        $pdo->exec($alterSql);
+                    }
+                } catch (\Throwable $e) {
+                    // Safe fallback
+                }
+            }
+
+            // Allow assort_tasks.rough_purchase_id to be NULL for Boil Re-Assort tasks
+            try {
+                $colTypeStmt->execute(['assort_tasks', 'rough_purchase_id']);
+                $meta = $colTypeStmt->fetch(PDO::FETCH_ASSOC);
+                if ($meta && strtoupper((string)$meta['IS_NULLABLE']) === 'NO') {
+                    $pdo->exec("ALTER TABLE assort_tasks MODIFY COLUMN rough_purchase_id INT NULL DEFAULT NULL");
+                }
+            } catch (\Throwable $e) {
+                // Safe fallback
+            }
         }
     } catch (\Throwable $e) {
         // Safe fallback
     }
 
-    $colChecks = [
-        ['packets', 'is_reassorted', 'TINYINT(1) NOT NULL DEFAULT 0 AFTER polish_stock_id'],
-        ['packets', 'reassort_lot_id', 'INT DEFAULT NULL AFTER is_reassorted'],
-        ['packets', 'reassort_lot_no', 'VARCHAR(50) DEFAULT NULL AFTER reassort_lot_id'],
-        ['packets', 'reassort_task_id', 'INT DEFAULT NULL AFTER reassort_lot_no'],
-        ['packets', 'reassorted_at', 'DATETIME DEFAULT NULL AFTER reassort_task_id'],
-        ['packets', 'origin_reassort_lot_id', 'INT DEFAULT NULL AFTER assort_number'],
-        ['packets', 'origin_reassort_lot_no', 'VARCHAR(50) DEFAULT NULL AFTER origin_reassort_lot_id'],
-        ['polish_stocks', 'reassort_lot_id', 'INT DEFAULT NULL AFTER status'],
-        ['polish_stocks', 'reassort_lot_no', 'VARCHAR(50) DEFAULT NULL AFTER reassort_lot_id'],
-        ['boil_batches', 'office_return_date', 'DATE DEFAULT NULL AFTER completed_date'],
-        ['boil_batches', 'polish_pcs', 'INT NOT NULL DEFAULT 0 AFTER office_return_date'],
-        ['boil_batches', 'polish_weight', 'DECIMAL(10,3) NOT NULL DEFAULT 0.000 AFTER polish_pcs'],
-        ['boil_batches', 'reassort_pcs', 'INT NOT NULL DEFAULT 0 AFTER polish_weight'],
-        ['boil_batches', 'reassort_weight', 'DECIMAL(10,3) NOT NULL DEFAULT 0.000 AFTER reassort_pcs'],
-        ['assort_tasks', 'source_type', "ENUM('rough_purchase','boil_reassort') NOT NULL DEFAULT 'rough_purchase' AFTER task_no"],
-        ['assort_tasks', 'reassort_lot_id', 'INT DEFAULT NULL AFTER rough_purchase_id'],
-        ['assort_tasks', 'lot_no', 'VARCHAR(50) DEFAULT NULL AFTER reassort_lot_id'],
-        ['assort_tasks', 'lot_rate', 'DECIMAL(14,2) NOT NULL DEFAULT 0.00 AFTER lot_no'],
-        ['assort_tasks', 'total_lot_value', 'DECIMAL(15,2) NOT NULL DEFAULT 0.00 AFTER lot_rate'],
-        ['boil_reassort_lots', 'lot_rate', 'DECIMAL(14,2) NOT NULL DEFAULT 0.00 AFTER total_weight'],
-        ['boil_reassort_lots', 'total_lot_value', 'DECIMAL(15,2) NOT NULL DEFAULT 0.00 AFTER lot_rate'],
-        ['assort_parts', 'source_type', "ENUM('rough_purchase','boil_reassort') NOT NULL DEFAULT 'rough_purchase' AFTER assort_task_id"],
-        ['assort_parts', 'reassort_lot_id', 'INT DEFAULT NULL AFTER source_type'],
-        ['assort_parts', 'lot_no', 'VARCHAR(50) DEFAULT NULL AFTER reassort_lot_id'],
-        ['assort_parts', 'cost_per_carat', 'DECIMAL(14,2) NOT NULL DEFAULT 0.00 AFTER weight'],
-    ];
+    if (($driver ?? null) === 'mysql') {
+        $colChecks = [
+            ['packets', 'is_reassorted', 'TINYINT(1) NOT NULL DEFAULT 0 AFTER polish_stock_id'],
+            ['packets', 'reassort_lot_id', 'INT DEFAULT NULL AFTER is_reassorted'],
+            ['packets', 'reassort_lot_no', 'VARCHAR(50) DEFAULT NULL AFTER reassort_lot_id'],
+            ['packets', 'reassort_task_id', 'INT DEFAULT NULL AFTER reassort_lot_no'],
+            ['packets', 'reassorted_at', 'DATETIME DEFAULT NULL AFTER reassort_task_id'],
+            ['packets', 'origin_reassort_lot_id', 'INT DEFAULT NULL AFTER assort_number'],
+            ['packets', 'origin_reassort_lot_no', 'VARCHAR(50) DEFAULT NULL AFTER origin_reassort_lot_id'],
+            ['polish_stocks', 'reassort_lot_id', 'INT DEFAULT NULL AFTER status'],
+            ['polish_stocks', 'reassort_lot_no', 'VARCHAR(50) DEFAULT NULL AFTER reassort_lot_id'],
+            ['boil_batches', 'office_return_date', 'DATE DEFAULT NULL AFTER completed_date'],
+            ['boil_batches', 'polish_pcs', 'INT NOT NULL DEFAULT 0 AFTER office_return_date'],
+            ['boil_batches', 'polish_weight', 'DECIMAL(10,3) NOT NULL DEFAULT 0.000 AFTER polish_pcs'],
+            ['boil_batches', 'reassort_pcs', 'INT NOT NULL DEFAULT 0 AFTER polish_weight'],
+            ['boil_batches', 'reassort_weight', 'DECIMAL(10,3) NOT NULL DEFAULT 0.000 AFTER reassort_pcs'],
+            ['assort_tasks', 'source_type', "ENUM('rough_purchase','boil_reassort') NOT NULL DEFAULT 'rough_purchase' AFTER task_no"],
+            ['assort_tasks', 'reassort_lot_id', 'INT DEFAULT NULL AFTER rough_purchase_id'],
+            ['assort_tasks', 'lot_no', 'VARCHAR(50) DEFAULT NULL AFTER reassort_lot_id'],
+            ['assort_tasks', 'lot_rate', 'DECIMAL(14,2) NOT NULL DEFAULT 0.00 AFTER lot_no'],
+            ['assort_tasks', 'total_lot_value', 'DECIMAL(15,2) NOT NULL DEFAULT 0.00 AFTER lot_rate'],
+            ['boil_reassort_lots', 'lot_rate', 'DECIMAL(14,2) NOT NULL DEFAULT 0.00 AFTER total_weight'],
+            ['boil_reassort_lots', 'total_lot_value', 'DECIMAL(15,2) NOT NULL DEFAULT 0.00 AFTER lot_rate'],
+            ['assort_parts', 'source_type', "ENUM('rough_purchase','boil_reassort') NOT NULL DEFAULT 'rough_purchase' AFTER assort_task_id"],
+            ['assort_parts', 'reassort_lot_id', 'INT DEFAULT NULL AFTER source_type'],
+            ['assort_parts', 'lot_no', 'VARCHAR(50) DEFAULT NULL AFTER reassort_lot_id'],
+            ['assort_parts', 'cost_per_carat', 'DECIMAL(14,2) NOT NULL DEFAULT 0.00 AFTER weight'],
+        ];
 
-    $colExistsStmt = $pdo->prepare("
-        SELECT COUNT(*)
-        FROM INFORMATION_SCHEMA.COLUMNS
-        WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?
-    ");
+        $colExistsStmt = $pdo->prepare("
+            SELECT COUNT(*)
+            FROM INFORMATION_SCHEMA.COLUMNS
+            WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?
+        ");
 
-    foreach ($colChecks as [$tbl, $col, $def]) {
-        try {
-            $colExistsStmt->execute([$tbl, $col]);
-            if ((int)$colExistsStmt->fetchColumn() === 0) {
-                $pdo->exec("ALTER TABLE {$tbl} ADD COLUMN {$col} {$def}");
+        foreach ($colChecks as [$tbl, $col, $def]) {
+            try {
+                $colExistsStmt->execute([$tbl, $col]);
+                if ((int)$colExistsStmt->fetchColumn() === 0) {
+                    $pdo->exec("ALTER TABLE {$tbl} ADD COLUMN {$col} {$def}");
+                }
+            } catch (\Throwable $e) {
+                // Safe fallback
             }
-        } catch (\Throwable $e) {
-            // Safe fallback
         }
     }
 }
@@ -2644,19 +3188,53 @@ function recalculate_boil_batch_totals(int $batchId): void {
     ]);
 }
 
+function generate_next_polish_parcel_lot_no(string $colorTag = 'WHITE'): string {
+    $pdo = getDbConnection();
+    $year = date('Y');
+    $cleanTag = strtoupper((string)preg_replace('/[^A-Z0-9]/i', '', $colorTag));
+    if ($cleanTag === '') $cleanTag = 'PL';
+    $prefix = "LOT-{$cleanTag}-{$year}-";
+    try {
+        $stmt = $pdo->prepare("SELECT packet_no FROM polish_stocks WHERE packet_no LIKE ? ORDER BY id DESC LIMIT 1");
+        $stmt->execute([$prefix . '%']);
+        $lastNo = $stmt->fetchColumn();
+        if ($lastNo && preg_match('/-(\d+)$/', (string)$lastNo, $m)) {
+            $nextSeq = (int)$m[1] + 1;
+        } else {
+            $nextSeq = 1;
+        }
+        return $prefix . sprintf('%03d', $nextSeq);
+    } catch (\Throwable $e) {
+        return $prefix . '001';
+    }
+}
+
 /**
- * Finalize Boil-returned packets into Polish Stock (call inside active transaction).
+ * Finalize Boil-returned packets into Polish Parcel Stock (call inside active transaction).
+ * Supports Color Tag, Existing Lot vs New Lot, Live Averaging, and Visionary Price range.
  */
-function process_boil_return_to_polish_stock(int $batchId, array $packetIds, string $returnDate, string $notes = '', ?int $userId = null): array {
+function process_boil_return_to_polish_stock(
+    int $batchId,
+    array $packetIds,
+    string $returnDate,
+    string $notes = '',
+    ?int $userId = null,
+    string $colorTag = 'WHITE',
+    string $lotMode = 'new',
+    ?int $targetStockId = null,
+    string $newLotNo = '',
+    float $visionaryPrice = 0.0,
+    float $salePricePerCt = 0.0
+): array {
     $pdo = getDbConnection();
     $cleanIds = array_values(array_unique(array_filter(array_map('intval', $packetIds), fn($v) => $v > 0)));
     if (empty($cleanIds)) {
-        return ['count' => 0, 'weight' => 0.0];
+        return ['count' => 0, 'weight' => 0.0, 'lot_no' => '', 'color_tag' => '', 'avg_size' => 0.0, 'stock_id' => 0, 'is_existing' => false];
     }
 
     $inClause = implode(',', $cleanIds);
     $pktRows = $pdo->query("
-        SELECT p.*, k.kapan_code, k.total_cost, k.total_polish_weight, k.cost_per_carat
+        SELECT p.*, k.kapan_code, k.kapan_name, k.total_cost, k.total_polish_weight, k.cost_per_carat
         FROM packets p
         JOIN kapans k ON p.kapan_id = k.id
         WHERE p.id IN ($inClause)
@@ -2664,69 +3242,222 @@ function process_boil_return_to_polish_stock(int $batchId, array $packetIds, str
           AND p.status NOT IN ('sold', 'reassorted')
     ")->fetchAll(PDO::FETCH_ASSOC);
 
+    if (empty($pktRows)) {
+        throw new \RuntimeException('પસંદ કરેલા પેકેટ્સ અમાન્ય છે અથવા પહેલેથી પ્રોસેસ થઈ ચૂક્યા છે.');
+    }
+
     $batchNoStmt = $pdo->prepare("SELECT batch_no FROM boil_batches WHERE id = ?");
     $batchNoStmt->execute([$batchId]);
     $batchNo = (string)($batchNoStmt->fetchColumn() ?: ('#' . $batchId));
 
-    $insStk = $pdo->prepare("INSERT INTO polish_stocks (
-        packet_no, stock_type, source_type, kapan_id, shape, clarity, color, cut,
-        total_pcs, total_weight, available_pcs, available_weight, cost_per_carat, sale_price_per_carat, current_location, status
-    ) VALUES (?, 'single', 'mfg', ?, ?, 'VS1', 'G', 'EX', 1, ?, 1, ?, ?, ?, 'Surat', 'available')");
+    $colorTag = trim($colorTag);
+    if ($colorTag === '') {
+        $colorTag = 'WHITE';
+    }
 
-    $updPkt = $pdo->prepare("UPDATE packets SET boil_batch_id = ?, polish_stock_id = ?, current_stage = 'polish_stock', current_location = 'Surat', assigned_party_id = NULL, status = 'boil_ready', diamond_status = 'completed' WHERE id = ?");
+    // Lookup description from master_color_tags
+    $tagDesc = '';
+    try {
+        $tagStmt = $pdo->prepare("SELECT description FROM master_color_tags WHERE category = 'polish' AND tag_name = ? LIMIT 1");
+        $tagStmt->execute([$colorTag]);
+        $tagDesc = (string)($tagStmt->fetchColumn() ?: '');
+    } catch (\Throwable $e) {}
 
-    $insDsh = $pdo->prepare("
-        INSERT INTO diamond_stage_history (
-            packet_id, diamond_no, stage_code, stage_name, given_weight, received_weight,
-            difference_weight, pending_weight, diff_classification, assigned_date, return_date,
-            outgoing_location, receiving_location, status, notes, logged_by
-        ) VALUES (?, ?, 'boil_return_polish', 'Boil પૂર્ણ -> Polish Stock (ઓફિસ પરત)', ?, ?, 0.000, 0.000, 'none', ?, ?, 'Boil Dept', 'Surat (Office)', 'completed', ?, ?)
-    ");
-
-    $insPph = $pdo->prepare("
-        INSERT INTO packet_process_history (
-            packet_id, diamond_no, stage, action, input_weight, output_weight,
-            process_date, location, status, details, logged_by
-        ) VALUES (?, ?, 'polish_stock', 'Boil Return to Polish Stock', ?, ?, ?, 'Surat (Office)', 'completed', ?, ?)
-    ");
-
-    $count = 0;
-    $weightSum = 0.0;
+    // Calculate incoming totals
+    $incomingCount = 0;
+    $incomingWeightSum = 0.0;
+    $shapes = [];
     $kapanIds = [];
 
     foreach ($pktRows as $pr) {
         $wt = (float)$pr['polish_weight'] > 0
             ? (float)$pr['polish_weight']
             : ((float)$pr['current_weight'] > 0 ? (float)$pr['current_weight'] : (float)$pr['weight']);
-        $basePktNo = !empty($pr['packet_no']) ? $pr['packet_no'] : (!empty($pr['diamond_no']) ? $pr['diamond_no'] : (string)$pr['id']);
-        $stockPktNo = 'POL-' . $basePktNo;
+        $incomingCount++;
+        $incomingWeightSum = round($incomingWeightSum + $wt, 3);
+        $kapanIds[(int)$pr['kapan_id']] = true;
+        if (!empty($pr['expected_shape'])) {
+            $shapes[] = $pr['expected_shape'];
+        }
+    }
+    $incomingAvgSize = $incomingCount > 0 ? round($incomingWeightSum / $incomingCount, 3) : 0.0;
+    $primaryShape = !empty($shapes) ? (string)$shapes[0] : 'Round';
+    $firstKapanId = !empty($pktRows[0]['kapan_id']) ? (int)$pktRows[0]['kapan_id'] : 0;
 
-        $checkStk = $pdo->prepare("SELECT id FROM polish_stocks WHERE packet_no = ?");
-        $checkStk->execute([$stockPktNo]);
-        $stkId = (int)$checkStk->fetchColumn();
+    $stkId = 0;
+    $lotNo = '';
+    $isExisting = false;
 
-        if ($stkId <= 0) {
-            $costPerCt = (float)($pr['cost_per_carat'] ?? 0);
-            if ($costPerCt <= 0 && (float)$pr['total_polish_weight'] > 0) {
-                $costPerCt = round((float)$pr['total_cost'] / (float)$pr['total_polish_weight'], 2);
+    if ($lotMode === 'existing' && $targetStockId !== null && (int)$targetStockId > 0) {
+        // Fetch existing lot
+        $targetStmt = $pdo->prepare("SELECT * FROM polish_stocks WHERE id = ? LIMIT 1");
+        $targetStmt->execute([(int)$targetStockId]);
+        $targetLot = $targetStmt->fetch(PDO::FETCH_ASSOC);
+        if (!$targetLot) {
+            throw new \RuntimeException('પસંદ કરેલ Polish Parcel Lot મળ્યો નથી.');
+        }
+
+        $stkId = (int)$targetLot['id'];
+        $lotNo = (string)$targetLot['packet_no'];
+        $isExisting = true;
+
+        $newTotalPcs = (int)($targetLot['total_pcs'] ?? 0) + $incomingCount;
+        $newTotalWeight = round((float)($targetLot['total_weight'] ?? 0) + $incomingWeightSum, 3);
+        $newAvailPcs = (int)($targetLot['available_pcs'] ?? 0) + $incomingCount;
+        $newAvailWeight = round((float)($targetLot['available_weight'] ?? 0) + $incomingWeightSum, 3);
+
+        $updLotSql = "
+            UPDATE polish_stocks
+            SET total_pcs = ?,
+                total_weight = ?,
+                available_pcs = ?,
+                available_weight = ?,
+                color_tag = CASE WHEN COALESCE(color_tag, '') = '' THEN ? ELSE color_tag END,
+                color_description = CASE WHEN COALESCE(color_description, '') = '' THEN ? ELSE color_description END
+        ";
+        $updLotParams = [$newTotalPcs, $newTotalWeight, $newAvailPcs, $newAvailWeight, $colorTag, $tagDesc];
+
+        if ($visionaryPrice > 0) {
+            $updLotSql .= ", visionary_price = ?, total_visionary_price = ?";
+            $updLotParams[] = $visionaryPrice;
+            $updLotParams[] = round($newAvailWeight * $visionaryPrice, 2);
+        }
+        if ($salePricePerCt > 0) {
+            $updLotSql .= ", sale_price_per_carat = ?";
+            $updLotParams[] = $salePricePerCt;
+        }
+        $updLotSql .= " WHERE id = ?";
+        $updLotParams[] = $stkId;
+
+        $pdo->prepare($updLotSql)->execute($updLotParams);
+
+    } else {
+        // Create new parcel lot or merge into lot with identical name
+        $lotNo = trim($newLotNo);
+        if ($lotNo === '') {
+            $lotNo = generate_next_polish_parcel_lot_no($colorTag);
+        }
+
+        $chkExisting = $pdo->prepare("SELECT * FROM polish_stocks WHERE packet_no = ? LIMIT 1");
+        $chkExisting->execute([$lotNo]);
+        $existingMatch = $chkExisting->fetch(PDO::FETCH_ASSOC);
+
+        if ($existingMatch) {
+            $stkId = (int)$existingMatch['id'];
+            $isExisting = true;
+            $newTotalPcs = (int)($existingMatch['total_pcs'] ?? 0) + $incomingCount;
+            $newTotalWeight = round((float)($existingMatch['total_weight'] ?? 0) + $incomingWeightSum, 3);
+            $newAvailPcs = (int)($existingMatch['available_pcs'] ?? 0) + $incomingCount;
+            $newAvailWeight = round((float)($existingMatch['available_weight'] ?? 0) + $incomingWeightSum, 3);
+
+            $pdo->prepare("
+                UPDATE polish_stocks
+                SET total_pcs = ?, total_weight = ?, available_pcs = ?, available_weight = ?,
+                    visionary_price = CASE WHEN ? > 0 THEN ? ELSE visionary_price END,
+                    total_visionary_price = CASE WHEN ? > 0 THEN ? * ? ELSE total_visionary_price END,
+                    sale_price_per_carat = CASE WHEN ? > 0 THEN ? ELSE sale_price_per_carat END
+                WHERE id = ?
+            ")->execute([
+                $newTotalPcs, $newTotalWeight, $newAvailPcs, $newAvailWeight,
+                $visionaryPrice, $visionaryPrice,
+                $visionaryPrice, $newAvailWeight, $visionaryPrice,
+                $salePricePerCt, $salePricePerCt,
+                $stkId
+            ]);
+        } else {
+            // Compute default cost per carat from kapan
+            $costPerCt = 0.0;
+            if (!empty($pktRows[0]['cost_per_carat']) && (float)$pktRows[0]['cost_per_carat'] > 0) {
+                $costPerCt = (float)$pktRows[0]['cost_per_carat'];
+            } elseif (!empty($pktRows[0]['total_polish_weight']) && (float)$pktRows[0]['total_polish_weight'] > 0) {
+                $costPerCt = round((float)$pktRows[0]['total_cost'] / (float)$pktRows[0]['total_polish_weight'], 2);
             }
             if ($costPerCt <= 0) {
                 $costPerCt = 35000.00;
             }
-            $shape = !empty($pr['expected_shape']) ? $pr['expected_shape'] : 'Round';
-            $insStk->execute([$stockPktNo, $pr['kapan_id'], $shape, $wt, $wt, $costPerCt, round($costPerCt * 1.15, 2)]);
+            $saleRate = $salePricePerCt > 0 ? $salePricePerCt : round($costPerCt * 1.15, 2);
+            $totVis = $visionaryPrice > 0 ? round($incomingWeightSum * $visionaryPrice, 2) : 0.00;
+
+            $insStk = $pdo->prepare("
+                INSERT INTO polish_stocks (
+                    packet_no, stock_type, source_type, kapan_id, shape, clarity, color, cut,
+                    color_tag, color_description,
+                    total_pcs, total_weight, available_pcs, available_weight,
+                    cost_per_carat, sale_price_per_carat, visionary_price, total_visionary_price,
+                    current_location, status, created_at
+                ) VALUES (
+                    ?, 'parcel', 'mfg', ?, ?, 'VS1', 'G', 'EX',
+                    ?, ?,
+                    ?, ?, ?, ?,
+                    ?, ?, ?, ?,
+                    'Surat', 'available', datetime('now', 'localtime')
+                )
+            ");
+            $insStk->execute([
+                $lotNo,
+                $firstKapanId,
+                $primaryShape,
+                $colorTag,
+                $tagDesc,
+                $incomingCount,
+                $incomingWeightSum,
+                $incomingCount,
+                $incomingWeightSum,
+                $costPerCt,
+                $saleRate,
+                $visionaryPrice,
+                $totVis
+            ]);
             $stkId = (int)$pdo->lastInsertId();
         }
+    }
+
+    // Update each packet and write stage history
+    $updPkt = $pdo->prepare("
+        UPDATE packets
+        SET boil_batch_id = ?,
+            polish_stock_id = ?,
+            current_stage = 'polish_stock',
+            current_location = 'Surat',
+            assigned_party_id = NULL,
+            status = 'in_polish_stock',
+            diamond_status = 'completed'
+        WHERE id = ?
+    ");
+
+    $insDsh = $pdo->prepare("
+        INSERT INTO diamond_stage_history (
+            packet_id, diamond_no, stage_code, stage_name, given_weight, received_weight,
+            difference_weight, pending_weight, diff_classification, assigned_date, return_date,
+            outgoing_location, receiving_location, status, notes, logged_by
+        ) VALUES (
+            ?, ?, 'boil_return_polish', ?, ?, ?, 0.000, 0.000, 'none', ?, ?, 'Boil Dept', 'Surat (Office)', 'completed', ?, ?
+        )
+    ");
+
+    $insPph = $pdo->prepare("
+        INSERT INTO packet_process_history (
+            packet_id, diamond_no, stage, action, input_weight, output_weight,
+            process_date, location, status, details, logged_by
+        ) VALUES (
+            ?, ?, 'polish_stock', 'Boil Return to Polish Stock', ?, ?, ?, 'Surat (Office)', 'completed', ?, ?
+        )
+    ");
+
+    foreach ($pktRows as $pr) {
+        $wt = (float)$pr['polish_weight'] > 0
+            ? (float)$pr['polish_weight']
+            : ((float)$pr['current_weight'] > 0 ? (float)$pr['current_weight'] : (float)$pr['weight']);
+        $basePktNo = !empty($pr['packet_no']) ? $pr['packet_no'] : (!empty($pr['diamond_no']) ? $pr['diamond_no'] : (string)$pr['id']);
+        $dNo = !empty($pr['diamond_no']) ? $pr['diamond_no'] : $basePktNo;
 
         $updPkt->execute([$batchId, $stkId, $pr['id']]);
-        $dNo = !empty($pr['diamond_no']) ? $pr['diamond_no'] : $basePktNo;
-        $noteText = "Boil Batch {$batchNo} પૂર્ણ થઈ Polish Stock ({$stockPktNo}) માં જમા." . ($notes !== '' ? " {$notes}" : '');
-        $insDsh->execute([$pr['id'], $dNo, $wt, $wt, $returnDate, $returnDate, $noteText, $userId]);
-        $insPph->execute([$pr['id'], $dNo, $wt, $wt, $returnDate, $noteText, $userId]);
 
-        $count++;
-        $weightSum = round($weightSum + $wt, 3);
-        $kapanIds[(int)$pr['kapan_id']] = true;
+        $stageName = "Boil પૂર્ણ -> Polish Parcel Stock ({$lotNo} [{$colorTag}])";
+        $noteText = "Boil Batch {$batchNo} પૂર્ણ થઈ Polish Parcel Lot {$lotNo} ({$colorTag}) માં જમા. સરેરાશ સાઇઝ: {$incomingAvgSize} ct/pc." . ($visionaryPrice > 0 ? " વિઝનરી: ₹" . number_format($visionaryPrice, 2) . "/ct." : '') . ($notes !== '' ? " {$notes}" : '');
+
+        $insDsh->execute([$pr['id'], $dNo, $stageName, $wt, $wt, $returnDate, $returnDate, $noteText, $userId]);
+        $insPph->execute([$pr['id'], $dNo, $wt, $wt, $returnDate, $noteText, $userId]);
     }
 
     $pdo->prepare("UPDATE boil_batches SET office_return_date = COALESCE(office_return_date, ?) WHERE id = ?")->execute([$returnDate, $batchId]);
@@ -2737,7 +3468,15 @@ function process_boil_return_to_polish_stock(int $batchId, array $packetIds, str
     }
     recalculate_boil_batch_totals($batchId);
 
-    return ['count' => $count, 'weight' => $weightSum];
+    return [
+        'count'       => $incomingCount,
+        'weight'      => $incomingWeightSum,
+        'lot_no'      => $lotNo,
+        'color_tag'   => $colorTag,
+        'avg_size'    => $incomingAvgSize,
+        'stock_id'    => $stkId,
+        'is_existing' => $isExisting
+    ];
 }
 
 /**
@@ -2747,25 +3486,57 @@ function process_boil_return_to_polish_stock(int $batchId, array $packetIds, str
  *  - Preserves complete audit history on old packets, Old Kapan, Boil Batch & boil_reassort_lot_items
  * Must be called inside an active PDO transaction.
  */
-function process_boil_return_to_reassort(?int $batchId, array $packetIds, string $lotNo = '', ?string $returnDate = null, string $notes = '', ?int $userId = null, float $lotRate = 0.0): array {
+function process_boil_return_to_reassort(
+    ?int $batchId,
+    array $packetIds,
+    string $lotNo = '',
+    ?string $returnDate = null,
+    string $notes = '',
+    ?int $userId = null,
+    float $lotRate = 0.0,
+    ?int $targetLotId = null
+): array {
     $pdo = getDbConnection();
     $cleanIds = array_values(array_unique(array_filter(array_map('intval', $packetIds), fn($v) => $v > 0)));
     if (empty($cleanIds)) {
         throw new \RuntimeException('Re-Assort માટે ઓછામાં ઓછું એક પેકેટ પસંદ કરો.');
     }
 
-    $lotNo = trim($lotNo);
-    if ($lotNo === '') {
-        $lotNo = generate_next_reassort_lot_no();
-    }
-
     $returnDate = !empty($returnDate) ? trim($returnDate) : date('Y-m-d');
+    $notes = trim($notes);
 
-    // Ensure unique Lot No
-    $dupChk = $pdo->prepare("SELECT COUNT(*) FROM boil_reassort_lots WHERE lot_no = ?");
-    $dupChk->execute([$lotNo]);
-    if ((int)$dupChk->fetchColumn() > 0) {
-        throw new \RuntimeException("લોટ નંબર '{$lotNo}' પહેલેથી મોજૂદ છે. કૃપા કરીને નવો યુનિક લોટ નંબર આપો.");
+    $targetLot = null;
+    $lotId = 0;
+    if ($targetLotId !== null && (int)$targetLotId > 0) {
+        $findLot = $pdo->prepare("SELECT * FROM boil_reassort_lots WHERE id = ?");
+        $findLot->execute([(int)$targetLotId]);
+        $targetLot = $findLot->fetch(PDO::FETCH_ASSOC);
+        if (!$targetLot) {
+            throw new \RuntimeException('પસંદ કરેલ Re-Assort પેકેટ મળ્યું નથી.');
+        }
+        if (($targetLot['status'] ?? '') === 'assorted') {
+            throw new \RuntimeException("પેકેટ '{$targetLot['lot_no']}' પહેલેથી Assort થઈ ગયેલ છે. તેમાં નવા હીરા ઉમેરી શકાય નહીં.");
+        }
+        $lotId = (int)$targetLot['id'];
+        $lotNo = (string)$targetLot['lot_no'];
+    } else {
+        $lotNo = trim($lotNo);
+        if ($lotNo === '') {
+            $lotNo = generate_next_reassort_lot_no();
+        }
+
+        // Check if an existing open lot with this exact lot_no exists
+        $findLot = $pdo->prepare("SELECT * FROM boil_reassort_lots WHERE lot_no = ?");
+        $findLot->execute([$lotNo]);
+        $existingByNo = $findLot->fetch(PDO::FETCH_ASSOC);
+        if ($existingByNo) {
+            if (($existingByNo['status'] ?? '') === 'assorted') {
+                throw new \RuntimeException("પેકેટ '{$lotNo}' પહેલેથી Assort થઈ ગયેલ છે. કૃપા કરીને નવું પેકેટ નંબર આપો.");
+            }
+            $targetLot = $existingByNo;
+            $lotId = (int)$targetLot['id'];
+            $lotNo = (string)$targetLot['lot_no'];
+        }
     }
 
     $inClause = implode(',', $cleanIds);
@@ -2776,7 +3547,6 @@ function process_boil_return_to_reassort(?int $batchId, array $packetIds, string
         JOIN kapans k ON p.kapan_id = k.id
         LEFT JOIN polish_stocks ps ON p.polish_stock_id = ps.id
         WHERE p.id IN ($inClause)
-        FOR UPDATE
     ")->fetchAll(PDO::FETCH_ASSOC);
 
     if (empty($pktRows)) {
@@ -2828,27 +3598,71 @@ function process_boil_return_to_reassort(?int $batchId, array $packetIds, string
     $lotRate = max(0.0, round($lotRate, 2));
     $totalLotValue = round($lotRate * $totalWt, 2);
 
-    // 1. Create Re-Assort Lot master record
-    $insLot = $pdo->prepare("
-        INSERT INTO boil_reassort_lots (
-            lot_no, boil_batch_id, source_kapan_ids, source_kapan_codes,
-            total_pcs, total_weight, lot_rate, total_lot_value, return_date, status, notes, created_by
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending_assort', ?, ?)
-    ");
-    $insLot->execute([
-        $lotNo,
-        $effBatchId,
-        $srcKapanIdsStr,
-        $srcKapanCodesStr,
-        $totalPcs,
-        $totalWt,
-        $lotRate,
-        $totalLotValue,
-        $returnDate,
-        $notes,
-        $userId
-    ]);
-    $lotId = (int)$pdo->lastInsertId();
+    if ($targetLot) {
+        // Add to existing Re-Assort lot/packet
+        $newTotalPcs = (int)$targetLot['total_pcs'] + $totalPcs;
+        $newTotalWt = round((float)$targetLot['total_weight'] + $totalWt, 3);
+
+        $existKapanIds = array_filter(array_map('trim', explode(',', (string)($targetLot['source_kapan_ids'] ?? ''))));
+        $allKapanIds = array_values(array_unique(array_merge($existKapanIds, array_map('strval', array_keys($kapanIdsMap)))));
+        $mergedKapanIdsStr = implode(',', $allKapanIds);
+
+        $existKapanCodes = array_filter(array_map('trim', explode(',', (string)($targetLot['source_kapan_codes'] ?? ''))));
+        $allKapanCodes = array_values(array_unique(array_merge($existKapanCodes, array_keys($kapanCodesMap))));
+        $mergedKapanCodesStr = implode(', ', $allKapanCodes);
+
+        $mergedLotRate = (float)$targetLot['lot_rate'] > 0 ? (float)$targetLot['lot_rate'] : $lotRate;
+        $mergedTotalVal = round($mergedLotRate * $newTotalWt, 2);
+
+        $updNotes = trim((string)($targetLot['notes'] ?? ''));
+        if ($notes !== '') {
+            $updNotes = ($updNotes === '') ? $notes : ($updNotes . ' | ' . $notes);
+        }
+
+        $updLot = $pdo->prepare("
+            UPDATE boil_reassort_lots SET
+                total_pcs = ?,
+                total_weight = ?,
+                source_kapan_ids = ?,
+                source_kapan_codes = ?,
+                lot_rate = ?,
+                total_lot_value = ?,
+                notes = ?
+            WHERE id = ?
+        ");
+        $updLot->execute([
+            $newTotalPcs,
+            $newTotalWt,
+            $mergedKapanIdsStr,
+            $mergedKapanCodesStr,
+            $mergedLotRate,
+            $mergedTotalVal,
+            $updNotes,
+            $lotId
+        ]);
+    } else {
+        // Create new Re-Assort Lot master record
+        $insLot = $pdo->prepare("
+            INSERT INTO boil_reassort_lots (
+                lot_no, boil_batch_id, source_kapan_ids, source_kapan_codes,
+                total_pcs, total_weight, lot_rate, total_lot_value, return_date, status, notes, created_by
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending_assort', ?, ?)
+        ");
+        $insLot->execute([
+            $lotNo,
+            $effBatchId,
+            $srcKapanIdsStr,
+            $srcKapanCodesStr,
+            $totalPcs,
+            $totalWt,
+            $lotRate,
+            $totalLotValue,
+            $returnDate,
+            $notes,
+            $userId
+        ]);
+        $lotId = (int)$pdo->lastInsertId();
+    }
 
     $insItem = $pdo->prepare("
         INSERT INTO boil_reassort_lot_items (
@@ -3745,44 +4559,65 @@ function render_period_filter_toolbar(string $currentPeriod, ?string $fromDate, 
         return $baseUrl . '?' . http_build_query($params);
     };
 
-    $info = get_filter_period_dates($currentPeriod, $fromDate, $toDate);
+    $info = get_filter_period_dates(
+        $currentPeriod,
+        $currentPeriod === 'custom' ? $fromDate : null,
+        $currentPeriod === 'custom' ? $toDate : null
+    );
     $p = $info['period'];
     $fromVal = e($fromDate ?? date('Y-m-01'));
     $toVal = e($toDate ?? date('Y-m-d'));
+    $periodLabel = match ($p) {
+        'month' => 'આ મહિનો',
+        'today' => 'આજે',
+        'all' => 'સંપૂર્ણ હિસ્ટ્રી',
+        'custom' => $info['label'],
+        default => 'FY ' . $info['fy_label'],
+    };
 
     ob_start();
     ?>
-    <div class="d-flex flex-wrap align-items-center gap-2">
-        <div class="btn-group btn-group-sm border rounded-3 p-0.5 bg-white shadow-xs" role="group">
-            <a href="<?= $buildUrl('fy') ?>" class="btn <?= $p === 'fy' ? 'btn-primary fw-bold' : 'btn-light text-muted' ?> py-1 px-2.5" title="ચાલુ નાણાકીય વર્ષ">
-                <?= svg_icon('calendar-days', 'me-1', 12) ?>FY <?= e($info['fy_label']) ?>
-            </a>
-            <a href="<?= $buildUrl('month') ?>" class="btn <?= $p === 'month' ? 'btn-primary fw-bold' : 'btn-light text-muted' ?> py-1 px-2.5" title="ચાલુ મહિનો">
-                આ મહિનો
-            </a>
-            <a href="<?= $buildUrl('today') ?>" class="btn <?= $p === 'today' ? 'btn-primary fw-bold' : 'btn-light text-muted' ?> py-1 px-2.5" title="આજની તારીખ">
-                આજે
-            </a>
-            <a href="<?= $buildUrl('all') ?>" class="btn <?= $p === 'all' ? 'btn-dark fw-bold' : 'btn-light text-muted' ?> py-1 px-2.5" title="સમગ્ર ઇતિહાસ">
-                <?= svg_icon('clock-rotate-left', 'me-1', 12) ?>સંપૂર્ણ હિસ્ટ્રી
-            </a>
+    <div class="dropdown period-filter-dropdown">
+        <button type="button" class="btn btn-sm btn-outline-primary dropdown-toggle d-inline-flex align-items-center gap-2 px-3 py-2" data-bs-toggle="dropdown" data-bs-auto-close="outside" aria-expanded="false" aria-label="સમયગાળો: <?= e($periodLabel) ?>" title="<?= e($info['label']) ?>">
+            <?= svg_icon('calendar-days', '', 15) ?>
+            <span class="fw-semibold">સમયગાળો</span>
+            <span class="badge bg-primary-subtle text-primary"><?= e($periodLabel) ?></span>
+        </button>
+        <div class="dropdown-menu period-filter-menu p-3 shadow-lg border-0">
+            <div class="small fw-bold text-muted mb-2">ઝડપી પસંદગી</div>
+            <div class="period-filter-presets mb-3">
+                <a href="<?= $buildUrl('fy') ?>" class="dropdown-item period-filter-preset <?= $p === 'fy' ? 'active' : '' ?>" <?= $p === 'fy' ? 'aria-current="true"' : '' ?>>
+                    <?= svg_icon('calendar-days', '', 14) ?><span>FY <?= e($info['fy_label']) ?></span>
+                </a>
+                <a href="<?= $buildUrl('month') ?>" class="dropdown-item period-filter-preset <?= $p === 'month' ? 'active' : '' ?>" <?= $p === 'month' ? 'aria-current="true"' : '' ?>>
+                    <?= svg_icon('calendar', '', 14) ?><span>આ મહિનો</span>
+                </a>
+                <a href="<?= $buildUrl('today') ?>" class="dropdown-item period-filter-preset <?= $p === 'today' ? 'active' : '' ?>" <?= $p === 'today' ? 'aria-current="true"' : '' ?>>
+                    <?= svg_icon('calendar', '', 14) ?><span>આજે</span>
+                </a>
+                <a href="<?= $buildUrl('all') ?>" class="dropdown-item period-filter-preset <?= $p === 'all' ? 'active' : '' ?>" <?= $p === 'all' ? 'aria-current="true"' : '' ?>>
+                    <?= svg_icon('clock-rotate-left', '', 14) ?><span>સંપૂર્ણ હિસ્ટ્રી</span>
+                </a>
+            </div>
+            <form method="GET" action="<?= e($baseUrl) ?>">
+                <?php foreach ($extraParams as $k => $v): ?>
+                    <input type="hidden" name="<?= e($k) ?>" value="<?= e((string)$v) ?>">
+                <?php endforeach; ?>
+                <input type="hidden" name="period" value="custom">
+                <div class="small fw-bold text-muted mb-2">કસ્ટમ તારીખ</div>
+                <div class="period-filter-range">
+                    <input type="date" name="from_date" class="form-control form-control-sm font-mono" aria-label="શરૂઆતની તારીખ" value="<?= $fromVal ?>" required>
+                    <span class="small text-muted">થી</span>
+                    <input type="date" name="to_date" class="form-control form-control-sm font-mono" aria-label="અંતિમ તારીખ" value="<?= $toVal ?>" required>
+                </div>
+                <div class="d-flex gap-2 mt-3">
+                    <button type="submit" class="btn btn-sm btn-primary fw-semibold flex-grow-1">તારીખ લાગુ કરો</button>
+                    <?php if ($p === 'custom'): ?>
+                        <a href="<?= $buildUrl('fy') ?>" class="btn btn-sm btn-outline-danger" title="રીસેટ" aria-label="સમયગાળો રીસેટ"><?= svg_icon('xmark', '', 14) ?></a>
+                    <?php endif; ?>
+                </div>
+            </form>
         </div>
-
-        <!-- Custom Date Range Form Inline -->
-        <form method="GET" action="<?= e($baseUrl) ?>" class="d-flex align-items-center gap-1.5 p-0.5 bg-white border rounded-3 shadow-xs">
-            <?php foreach ($extraParams as $k => $v): ?>
-                <input type="hidden" name="<?= e($k) ?>" value="<?= e((string)$v) ?>">
-            <?php endforeach; ?>
-            <input type="hidden" name="period" value="custom">
-            <span class="small text-muted fw-bold ps-1.5 d-none d-sm-inline" style="font-size: 0.78rem;"><?= svg_icon('calendar', 'text-primary me-1', 12) ?>તારીખ:</span>
-            <input type="date" name="from_date" class="form-control form-control-sm font-mono border-0 bg-light py-0.5 px-1.5" style="width: 120px; font-size: 0.79rem; height: 26px; min-height: 26px;" value="<?= $fromVal ?>" required>
-            <span class="text-muted small" style="font-size: 0.76rem;">થી</span>
-            <input type="date" name="to_date" class="form-control form-control-sm font-mono border-0 bg-light py-0.5 px-1.5" style="width: 120px; font-size: 0.79rem; height: 26px; min-height: 26px;" value="<?= $toVal ?>" required>
-            <button type="submit" class="btn btn-sm btn-outline-primary py-0.5 px-2 fw-bold" style="font-size: 0.76rem; height: 26px; min-height: 26px; line-height: 1;" title="તારીખ મુજબ શોધો">લાગુ કરો</button>
-            <?php if ($p === 'custom'): ?>
-                <a href="<?= $buildUrl('fy') ?>" class="btn btn-sm btn-outline-danger py-0.5 px-1.5 d-flex align-items-center justify-content-center" style="height: 26px; min-height: 26px;" title="રીસેટ"><?= svg_icon('xmark', '', 12) ?></a>
-            <?php endif; ?>
-        </form>
     </div>
     <?php
     return ob_get_clean();

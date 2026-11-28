@@ -362,7 +362,7 @@ function previewViewLotRate() {
                         <th style="width: 15%;">Assort No (હાયરાર્કી)</th>
                         <th style="width: 18%;">ભાગનું નામ (Part Name)</th>
                         <th style="width: 8%;" class="text-center">નંગ (PCs)</th>
-                        <th style="width: 11%;">વજન (Weight Ct)</th>
+                        <th style="width: 11%;">વજન (Wt Ct)</th>
                         <th style="width: 13%;">અંદાજિત ભાવ (Rate ₹/Ct)</th>
                         <th style="width: 14%;">અંદાજિત રકમ (Total ₹)</th>
                         <th style="width: 11%;">ટાર્ગેટ / નોંધ</th>

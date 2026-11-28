@@ -82,6 +82,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
 
         if ($brokerageAmount > 0) {
             if ($bankAccId) {
+                $chk = check_bank_account_balance($bankAccId, $brokerageAmount);
+                if (!$chk['sufficient']) {
+                    throw new Exception($chk['message']);
+                }
                 $pdo->prepare("UPDATE bank_accounts SET current_balance = current_balance - ? WHERE id = ?")
                     ->execute([$brokerageAmount, $bankAccId]);
                 $pdo->prepare("INSERT INTO account_transactions (bank_account_id, type, amount, related_type, related_id, reference_no, transaction_date, notes, created_by)
@@ -103,7 +107,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
     }
 }
 
-$bankAccounts = $pdo->query("SELECT id, account_name, current_balance FROM bank_accounts WHERE status = 'active'")->fetchAll();
+$bankAccounts = $pdo->query("SELECT id, account_name, current_balance, currency FROM bank_accounts WHERE status = 'active'")->fetchAll();
 $allBrokers = $pdo->query("SELECT id, party_name FROM parties WHERE party_type IN ('broker', 'both') ORDER BY party_name ASC")->fetchAll();
 
 $filterBrokerId = (int)($_GET['broker_id'] ?? 0);
@@ -111,37 +115,37 @@ $filterStatus = trim($_GET['status'] ?? 'all');
 
 // Unified Brokerage Entries (Rough Purchase, Polish Purchase, Rough Sale, Polish Sale)
 $sql = "
-    (SELECT 'rough' as purchase_type, 'રફ ખરીદી' as deal_category, rp.id, rp.purchase_no, rp.purchase_date, rp.broker_id, b.party_name as broker_name,
+    SELECT 'rough' as purchase_type, 'રફ ખરીદી' as deal_category, rp.id, rp.purchase_no, rp.purchase_date, rp.broker_id, b.party_name as broker_name,
             rp.party_id, p.party_name, rp.payment_amount, rp.brokerage_percent, rp.brokerage_amount,
             rp.brokerage_payment_status as status, rp.brokerage_chukvya_date
      FROM rough_purchases rp
      JOIN parties p ON rp.party_id = p.id
      JOIN parties b ON rp.broker_id = b.id
-     WHERE rp.brokerage_amount > 0 AND rp.status != 'merged')
+     WHERE rp.brokerage_amount > 0 AND rp.status != 'merged'
     UNION ALL
-    (SELECT 'polish' as purchase_type, 'પોલિશ ખરીદી' as deal_category, pp.id, pp.purchase_no, pp.purchase_date, pp.broker_id, b.party_name as broker_name,
+    SELECT 'polish' as purchase_type, 'પોલિશ ખરીદી' as deal_category, pp.id, pp.purchase_no, pp.purchase_date, pp.broker_id, b.party_name as broker_name,
             pp.party_id, p.party_name, pp.payment_amount, pp.brokerage_percent, pp.brokerage_amount,
             pp.brokerage_payment_status as status, pp.brokerage_chukvya_date
      FROM polish_purchases pp
      JOIN parties p ON pp.party_id = p.id
      JOIN parties b ON pp.broker_id = b.id
-     WHERE pp.brokerage_amount > 0)
+     WHERE pp.brokerage_amount > 0
     UNION ALL
-    (SELECT 'rough_sale' as purchase_type, 'રફ વેચાણ' as deal_category, rs.id, rs.invoice_no as purchase_no, rs.sale_date as purchase_date, rs.broker_id, b.party_name as broker_name,
+    SELECT 'rough_sale' as purchase_type, 'રફ વેચાણ' as deal_category, rs.id, rs.invoice_no as purchase_no, rs.sale_date as purchase_date, rs.broker_id, b.party_name as broker_name,
             rs.party_id, p.party_name, rs.payment_amount, rs.brokerage_percent, rs.brokerage_amount,
             rs.brokerage_payment_status as status, rs.brokerage_chukvya_date
      FROM rough_sales rs
      JOIN parties p ON rs.party_id = p.id
      JOIN parties b ON rs.broker_id = b.id
-     WHERE rs.brokerage_amount > 0)
+     WHERE rs.brokerage_amount > 0
     UNION ALL
-    (SELECT 'polish_sale' as purchase_type, 'પોલિશ વેચાણ' as deal_category, ps.id, ps.invoice_no as purchase_no, ps.sale_date as purchase_date, ps.broker_id, b.party_name as broker_name,
+    SELECT 'polish_sale' as purchase_type, 'પોલિશ વેચાણ' as deal_category, ps.id, ps.invoice_no as purchase_no, ps.sale_date as purchase_date, ps.broker_id, b.party_name as broker_name,
             ps.party_id, p.party_name, ps.net_amount as payment_amount, ps.brokerage_percent, ps.brokerage_amount,
             ps.brokerage_payment_status as status, ps.brokerage_chukvya_date
      FROM polish_sales ps
      JOIN parties p ON ps.party_id = p.id
      JOIN parties b ON ps.broker_id = b.id
-     WHERE ps.brokerage_amount > 0)
+     WHERE ps.brokerage_amount > 0
     ORDER BY purchase_date DESC
 ";
 $allBrokerages = $pdo->query($sql)->fetchAll();
@@ -336,7 +340,8 @@ $bankCount = (int)$pdo->query("SELECT COUNT(*) FROM bank_accounts WHERE status =
                                                                 <select name="bank_account_id" class="form-select no-search fw-semibold" required>
                                                                     <option value="">-- ખાતું પસંદ કરો --</option>
                                                                     <?php foreach ($bankAccounts as $acc): ?>
-                                                                        <option value="<?= $acc['id'] ?>"><?= e($acc['account_name']) ?> (Bal: <?= format_inr($acc['current_balance']) ?>)</option>
+                                                                        <?php $accCurr = $acc['currency'] ?? 'INR'; ?>
+                                                                        <option value="<?= $acc['id'] ?>"><?= e($acc['account_name']) ?> (<?= $accCurr ?> - Bal: <?= ($accCurr === 'USD' ? '$ ' . number_format((float)$acc['current_balance'], 2) : format_inr($acc['current_balance'])) ?>)</option>
                                                                     <?php endforeach; ?>
                                                                 </select>
                                                                 <small class="text-muted">જે ખાતામાંથી દલાલીની રકમ આપવાની હોય તે પસંદ કરો.</small>

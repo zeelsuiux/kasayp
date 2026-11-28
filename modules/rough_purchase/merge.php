@@ -63,12 +63,29 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
             throw new Exception('પસંદ કરેલ ખરીદીઓ મળતી નથી.');
         }
 
-        // Verify none is already merged
+        // Verify none is already merged, and none has assort completed or in progress
+        $chkAssortStmt = $pdo->prepare("SELECT 
+            SUM(CASE WHEN status = 'completed' THEN 1 ELSE 0 END) as completed_assort_count,
+            COUNT(*) as total_assort_count
+            FROM assort_tasks WHERE rough_purchase_id = ?");
+
         $targetRecord = null;
         $sourceRecords = [];
         foreach ($records as $r) {
             if ($r['status'] === 'merged') {
                 throw new Exception("ખરીદી #{$r['purchase_no']} પહેલેથી જ મર્જ થયેલી છે.");
+            }
+            $chkAssortStmt->execute([$r['id']]);
+            $assortInfo = $chkAssortStmt->fetch(PDO::FETCH_ASSOC);
+            $compCount = (int)($assortInfo['completed_assort_count'] ?? 0);
+            $totCount = (int)($assortInfo['total_assort_count'] ?? 0);
+            $isAssortCompleted = ($r['status'] === 'assorted' || $compCount > 0 || ((float)$r['available_weight'] <= 0.0005 && (float)$r['weight'] > 0));
+
+            if ($isAssortCompleted) {
+                throw new Exception("ખરીદી #{$r['purchase_no']} નું એસોર્ટિંગ પૂર્ણ (Assort Done) થઈ ગયું હોવાથી મર્જ કરી શકાશે નહીં.");
+            }
+            if ($r['status'] === 'in_assort' || $totCount > 0) {
+                throw new Exception("ખરીદી #{$r['purchase_no']} એસોર્ટ પ્રોસેસમાં (In Assort) હોવાથી મર્જ કરી શકાશે નહીં.");
             }
             if ((int)$r['id'] === $targetId) {
                 $targetRecord = $r;

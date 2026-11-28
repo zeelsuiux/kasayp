@@ -92,7 +92,6 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
     $partyId    = (int)($_POST['party_id'] ?? 0);
     $brokerId   = !empty($_POST['broker_id']) ? (int)$_POST['broker_id'] : null;
     $issueDate  = trim($_POST['issue_date'] ?? $voucher['issue_date']);
-    $returnDate = !empty($_POST['expected_return_date']) ? trim($_POST['expected_return_date']) : null;
     $remarks    = trim($_POST['remarks'] ?? '');
 
     if ($partyId <= 0) {
@@ -106,19 +105,38 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                 $uStmt = $pdo->prepare("
                     UPDATE jangad_vouchers SET 
                         category = ?, party_id = ?, broker_id = ?, issue_date = ?, 
-                        expected_return_date = ?, remarks = ?, updated_at = NOW()
+                        remarks = ?, updated_at = NOW()
                     WHERE id = ?
                 ");
-                $uStmt->execute([$category, $partyId, $brokerId, $issueDate, $returnDate, $remarks, $jangadId]);
+                $uStmt->execute([$category, $partyId, $brokerId, $issueDate, $remarks, $jangadId]);
 
                 // Update assigned party on any linked packets
                 $pdo->prepare("UPDATE packets SET assigned_party_id = ? WHERE jangad_id = ?")->execute([$partyId, $jangadId]);
 
-                // Allow updating asking rate (charges) on Sales Jangad items
+                // Allow updating asking rate (charges) and details on Sales Jangad items
                 if ($isSalesPolishJangad && !empty($_POST['item_rates']) && is_array($_POST['item_rates'])) {
-                    $updRateStmt = $pdo->prepare("UPDATE jangad_items SET charges = ? WHERE id = ? AND jangad_id = ?");
+                    $updRateStmt = $pdo->prepare("
+                        UPDATE jangad_items 
+                        SET charges = ?, asking_currency = ?, asking_rate_usd = ?, 
+                            color_description = ?, clarity = ?, shape = ?, total_amount = ? 
+                        WHERE id = ? AND jangad_id = ?
+                    ");
+                    $wtStmt = $pdo->prepare("SELECT issued_weight FROM jangad_items WHERE id = ?");
+
                     foreach ($_POST['item_rates'] as $itId => $rateVal) {
-                        $updRateStmt->execute([max(0.0, round((float)$rateVal, 2)), (int)$itId, $jangadId]);
+                        $itId = (int)$itId;
+                        $rate = max(0.0, round((float)$rateVal, 2));
+                        $curr = (strtoupper(trim((string)($_POST['item_currencies'][$itId] ?? 'INR'))) === 'USD') ? 'USD' : 'INR';
+                        $colDesc = trim((string)($_POST['item_color_descriptions'][$itId] ?? ''));
+                        $clr = trim((string)($_POST['item_clarities'][$itId] ?? ''));
+                        $shp = trim((string)($_POST['item_shapes'][$itId] ?? ''));
+                        $rateUsd = ($curr === 'USD') ? $rate : 0.00;
+
+                        $wtStmt->execute([$itId]);
+                        $itWt = (float)($wtStmt->fetchColumn() ?: 0);
+                        $totAmt = round($itWt * $rate, 2);
+
+                        $updRateStmt->execute([$rate, $curr, $rateUsd, $colDesc, $clr, $shp, $totAmt, $itId, $jangadId]);
                     }
                 }
             } else {
@@ -199,13 +217,13 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                 $uStmt = $pdo->prepare("
                     UPDATE jangad_vouchers SET 
                         category = ?, party_id = ?, broker_id = ?, issue_date = ?, 
-                        expected_return_date = ?, total_pcs = ?, total_weight = ?, 
+                        total_pcs = ?, total_weight = ?, 
                         pending_weight = ?, remarks = ?, updated_at = NOW()
                     WHERE id = ?
                 ");
                 $uStmt->execute([
                     $category, $partyId, $brokerId, $issueDate, 
-                    $returnDate, $totalAssignedPcs, $totalAssignedWeight, 
+                    $totalAssignedPcs, $totalAssignedWeight, 
                     $totalAssignedWeight, $remarks, $jangadId
                 ]);
 
@@ -273,6 +291,21 @@ $pageTitle = 'જાંગડ વાઉચર એડિટ: ' . e($voucher['jang
 require_once __DIR__ . '/../../includes/header.php';
 ?>
 
+<style>
+.locked-input {
+    background-color: #f1f5f9 !important;
+    color: #1e293b !important;
+    cursor: not-allowed !important;
+    border-color: #cbd5e1 !important;
+    font-weight: 600;
+}
+.locked-input:focus {
+    box-shadow: none !important;
+    border-color: #cbd5e1 !important;
+    outline: none !important;
+}
+</style>
+
 <!-- Page Header -->
 <?= render_page_header(
     'જાંગડ વાઉચર એડિટ (Edit Jangad Voucher)',
@@ -308,7 +341,7 @@ require_once __DIR__ . '/../../includes/header.php';
         <div class="card-header bg-white py-3 px-3 d-flex justify-content-between align-items-center">
             <div class="d-flex align-items-center gap-2">
                 <?= svg_icon('file-invoice', 'text-primary fs-5', 17) ?>
-                <span class="fw-bold text-dark fs-6">૧. જાંગડ મૂળભૂત વિગતો (Jangad Basic Information)</span>
+                <span class="fw-bold text-dark fs-6">૧. જાંગડ મૂળભૂત વિગતો (Jangad Basic Info)</span>
             </div>
             
         </div>
@@ -319,25 +352,31 @@ require_once __DIR__ . '/../../includes/header.php';
                     <label class="form-label small fw-bold text-dark">
                         જાંગડ નંબર (Jangad No) 
                     </label>
-                    <input type="text" class="form-control font-mono fw-bold bg-light" value="<?= e($voucher['jangad_no']) ?>" readonly title="Jangad Number cannot be modified">
+                    <input type="text" class="form-control font-mono fw-bold bg-light" value="<?= e($voucher['jangad_no']) ?>" readonly title="Jangad No. cannot be modified">
                 </div>
 
-                <!-- 2. Jangad Type / Category -->
+                <!-- 2. Jangad Type (Automatic Backend Category) -->
                 <div class="col-12 col-md-3">
-                    <label class="form-label small fw-bold text-dark">જાંગડ પ્રકાર (Jangad Type / Category) *</label>
-                    <select name="category" id="jangad_category" class="form-select fw-semibold" required>
-                        <option value="memo_party" <?= $voucher['category'] === 'memo_party' ? 'selected' : '' ?>>ગ્રાહક સેલિંગ જાંગડ (Party Sales Memo)</option>
-                        <option value="memo_broker" <?= $voucher['category'] === 'memo_broker' ? 'selected' : '' ?>>દલાલ જાંગડ (Broker Memo)</option>
-                        <option value="lab_gia" <?= $voucher['category'] === 'lab_gia' ? 'selected' : '' ?>>GIA / IGI Lab (લેબ સર્ટિફિકેશન)</option>
-                        <?php if (in_array($voucher['category'], ['outsource_galaxy', 'outsource_ls', 'outsource_factory'], true)): ?>
-                            <option value="<?= e($voucher['category']) ?>" selected><?= e($voucher['category']) ?> (જૂનો રેકોર્ડ)</option>
-                        <?php endif; ?>
-                    </select>
+                    <label class="form-label small fw-bold text-dark">જાંગડ પ્રકાર (Jangad Type)</label>
+                    <input type="hidden" name="category" id="jangad_category" value="<?= e($voucher['category']) ?>">
+                    <div class="form-control bg-light font-mono fw-semibold text-dark">
+                        <?php
+                        $catTitleMap = [
+                            'memo_party'  => 'Party Sales Memo (સેલિંગ જાંગડ)',
+                            'memo_broker' => 'Broker Memo (દલાલ જાંગડ)',
+                            'lab_gia'     => 'Polish GIA ma moklel (GIA લેબ)',
+                            'outsource_galaxy'  => 'Galaxy Scanning (જૂનું)',
+                            'outsource_ls'      => 'Laser Sawing (જૂનું)',
+                            'outsource_factory' => 'Polish Factory (જૂનું)'
+                        ];
+                        echo e($catTitleMap[$voucher['category']] ?? $voucher['category']);
+                        ?>
+                    </div>
                 </div>
 
                 <!-- 3. Party Name (Category Based Filtered Dynamic Dropdown) -->
                 <div class="col-12 col-md-3">
-                    <label class="form-label small fw-bold text-dark">પાર્ટીનું નામ (Party Name) *</label>
+                    <label class="form-label small fw-bold text-dark">પાર્ટીનું નામ (Party) *</label>
                     <select name="party_id" id="party_select" class="form-select" required data-placeholder="કેટેગરી મુજબ પાર્ટી પસંદ કરો...">
                         <option value="">કેટેગરી મુજબ પાર્ટી પસંદ કરો...</option>
                     </select>
@@ -357,18 +396,12 @@ require_once __DIR__ . '/../../includes/header.php';
                 </div>
 
                 <!-- 5. Issue Date -->
-                <div class="col-12 col-md-3">
+                <div class="col-12 col-md-6">
                     <label class="form-label small fw-bold text-dark">ઇસ્યુ તારીખ (Issue Date) *</label>
                     <input type="date" name="issue_date" class="form-control font-mono" value="<?= e($voucher['issue_date']) ?>" required>
                 </div>
 
-                <!-- 6. Expected Return Date -->
-                <div class="col-12 col-md-3">
-                    <label class="form-label small fw-bold text-dark">પરત આવવાની મુદત (Expected Return)</label>
-                    <input type="date" name="expected_return_date" class="form-control font-mono" value="<?= e($voucher['expected_return_date'] ?? '') ?>">
-                </div>
-
-                <!-- 7. Remarks -->
+                <!-- 6. Remarks -->
                 <div class="col-12 col-md-6">
                     <label class="form-label small fw-bold text-dark">વિશેષ નોંધ (Remarks)</label>
                     <input type="text" name="remarks" class="form-control" value="<?= e($voucher['remarks'] ?? '') ?>" placeholder="સેલ્સ મેમો સૂચના, ભાવ ચર્ચા...">
@@ -398,36 +431,59 @@ require_once __DIR__ . '/../../includes/header.php';
                     <table class="table table-hover align-middle mb-0">
                         <thead class="table-light small">
                             <tr>
-                                <th class="ps-3">#</th>
-                                <th>પોલિશ પેકેટ / વિગત</th>
-                                <th class="text-center">ઇસ્યુ નંગ</th>
-                                <th class="text-end">ઇસ્યુ વજન (Ct)</th>
-                                <th class="text-end">પરત / વેચાણ</th>
-                                <th class="text-end">બાકી વજન</th>
-                                <th class="text-end pe-3" style="width: 170px;">માંગ ભાવ / Ct (₹)</th>
+                                <th class="ps-3" style="width: 40px;">#</th>
+                                <th style="width: 200px;">Packet Info</th>
+                                <th>Info Color Description</th>
+                                <th style="width: 100px;">Clarity</th>
+                                <th style="width: 100px;">Shape</th>
+                                <th class="text-end" style="width: 90px;">Wt (Ct)</th>
+                                <th class="text-end" style="width: 90px;">Return</th>
+                                <th class="text-end" style="width: 90px;">Pending</th>
+                                <th class="text-end pe-3" style="width: 200px;">Asking Price / Ct</th>
                             </tr>
                         </thead>
                         <tbody>
                             <?php if (empty($existingPolishItems)): ?>
-                                <tr><td colspan="7" class="text-center py-4 text-muted">કોઈ આઇટમ ઉપલબ્ધ નથી.</td></tr>
+                                <tr><td colspan="9" class="text-center py-4 text-muted">કોઈ આઇટમ ઉપલબ્ધ નથી.</td></tr>
                             <?php else: ?>
                                 <?php foreach ($existingPolishItems as $idx => $epi):
                                     $pPendWt = max(0.0, round((float)$epi['issued_weight'] - (float)($epi['returned_weight'] ?? 0), 3));
+                                    $curr = (!empty($epi['asking_currency']) && strtoupper($epi['asking_currency']) === 'USD') ? 'USD' : 'INR';
+                                    $rateVal = ($curr === 'USD' && (float)($epi['asking_rate_usd'] ?? 0) > 0)
+                                        ? (float)$epi['asking_rate_usd']
+                                        : (float)($epi['charges'] ?? 0);
+                                    $colorDesc = trim((string)($epi['color_description'] ?: ($epi['description'] ?? '')));
+                                    $clarityVal = trim((string)($epi['clarity'] ?: ($epi['ps_clarity'] ?? ($epi['clarity'] ?? ''))));
+                                    $shapeVal = trim((string)($epi['shape'] ?: ($epi['shape'] ?? '')));
                                 ?>
                                     <tr>
                                         <td class="ps-3 font-mono text-muted"><?= $idx + 1 ?></td>
                                         <td>
-                                            <strong><?= e($epi['description']) ?></strong>
+                                            <strong class="font-mono text-dark"><?= e($epi['packet_no'] ?: $epi['description']) ?></strong>
                                             <?php if (!empty($epi['gia_number']) && strpos((string)$epi['description'], (string)$epi['gia_number']) === false): ?>
                                                 <span class="badge bg-info-subtle text-info border font-mono small ms-1">GIA: <?= e($epi['gia_number']) ?></span>
                                             <?php endif; ?>
                                         </td>
-                                        <td class="text-center font-mono"><?= (int)$epi['issued_pcs'] ?> Pcs</td>
+                                        <td>
+                                            <input type="text" name="item_color_descriptions[<?= (int)$epi['id'] ?>]" class="form-control form-control-sm locked-input" readonly tabindex="-1" value="<?= e($colorDesc) ?>" placeholder="—">
+                                        </td>
+                                        <td>
+                                            <input type="text" name="item_clarities[<?= (int)$epi['id'] ?>]" class="form-control form-control-sm font-mono text-center locked-input" readonly tabindex="-1" value="<?= e($clarityVal) ?>" placeholder="—">
+                                        </td>
+                                        <td>
+                                            <input type="text" name="item_shapes[<?= (int)$epi['id'] ?>]" class="form-control form-control-sm font-mono text-center locked-input" readonly tabindex="-1" value="<?= e($shapeVal) ?>" placeholder="—">
+                                        </td>
                                         <td class="text-end font-mono fw-bold text-primary"><?= format_carat($epi['issued_weight']) ?></td>
                                         <td class="text-end font-mono text-success"><?= format_carat($epi['returned_weight'] ?? 0) ?></td>
                                         <td class="text-end font-mono fw-bold <?= $pPendWt > 0 ? 'text-danger' : 'text-muted' ?>"><?= format_carat($pPendWt) ?></td>
                                         <td class="text-end pe-3">
-                                            <input type="number" step="0.01" min="0" name="item_rates[<?= (int)$epi['id'] ?>]" class="form-control form-control-sm font-mono text-end" value="<?= number_format((float)($epi['charges'] ?? 0), 2, '.', '') ?>">
+                                            <div class="input-group input-group-sm">
+                                                <select name="item_currencies[<?= (int)$epi['id'] ?>]" class="form-select form-select-sm fw-semibold" style="max-width: 78px;">
+                                                    <option value="USD" <?= $curr === 'USD' ? 'selected' : '' ?>>$ USD</option>
+                                                    <option value="INR" <?= $curr === 'INR' ? 'selected' : '' ?>>₹ INR</option>
+                                                </select>
+                                                <input type="number" step="0.01" min="0" name="item_rates[<?= (int)$epi['id'] ?>]" class="form-control form-control-sm font-mono text-end fw-bold" value="<?= number_format($rateVal, 2, '.', '') ?>" placeholder="ભાવ">
+                                            </div>
                                         </td>
                                     </tr>
                                 <?php endforeach; ?>
@@ -543,7 +599,7 @@ require_once __DIR__ . '/../../includes/header.php';
             <?= svg_icon('arrow-left', 'me-1') ?>રદ કરો (Cancel)
         </a>
         <button type="submit" class="btn btn-primary px-4 fw-bold shadow-sm" id="saveJangadBtn">
-            <?= svg_icon('floppy-disk', 'me-1') ?>જાંગડ ફેરફારો સેવ કરો (Save Changes)
+            <?= svg_icon('floppy-disk', 'me-1') ?>જાંગડ ફેરફારો સેવ કરો (Save)
         </button>
     </div>
 </form>
@@ -638,12 +694,14 @@ document.addEventListener('DOMContentLoaded', function () {
         }
     }
 
-    // Category Change Listener
-    categorySelect.addEventListener('change', function () {
-        const newCat = this.value;
-        const currentSelected = partyTomSelect ? partyTomSelect.getValue() : partySelect.value;
-        initPartyDropdown(newCat, currentSelected === String(initialPartyId) ? initialPartyId : null);
-    });
+    // Category Change Listener (if dropdown exists)
+    if (categorySelect && categorySelect.tagName === 'SELECT') {
+        categorySelect.addEventListener('change', function () {
+            const newCat = this.value;
+            const currentSelected = partyTomSelect ? partyTomSelect.getValue() : partySelect.value;
+            initPartyDropdown(newCat, currentSelected === String(initialPartyId) ? initialPartyId : null);
+        });
+    }
 
     // Initialize Party Dropdown with current voucher's party
     initPartyDropdown(initialCategory, initialPartyId);
@@ -744,9 +802,9 @@ document.addEventListener('DOMContentLoaded', function () {
                             </colgroup>
                             <thead class="table-light">
                                 <tr>
-                                    <th class="text-center font-mono">Assign Number</th>
+                                    <th class="text-center font-mono">Assign No.</th>
                                     <th>ડાયમંડ વિગત / પેકેટ નં</th>
-                                    <th class="text-end font-mono">Assigned Weight (Ct)</th>
+                                    <th class="text-end font-mono">Assigned Wt (Ct)</th>
                                     <th>પરત સ્થિતિ (Return Status)</th>
                                     <th class="text-center">Action</th>
                                 </tr>
@@ -841,7 +899,7 @@ document.addEventListener('DOMContentLoaded', function () {
     }
 
     // Add Assignment Row
-    function addAssignmentRow(kId, diamondId, assignNo, packetNo, barcode, weight, existingData = null) {
+    function addAssignmentRow(kId, diamondId, assignNo, packetNo, barcode, Wt, existingData = null) {
         const tbody = document.getElementById(`assignTbody_${kId}`);
         if (!tbody) return;
 
@@ -917,11 +975,12 @@ document.addEventListener('DOMContentLoaded', function () {
     };
 
     window.removeKapanAccordion = function (kId) {
-        if (!confirm('શું તમે ખરેખર આ Kapan અને તેના ડાયમંડ ફાળવણી હટાવવા માંગો છો?')) return;
-        const accEl = document.getElementById(`kapanAccordion_${kId}`);
-        if (accEl) accEl.remove();
-        delete activeKapans[kId];
-        recalculateTotals();
+        erpConfirmAction('આ Kapan અને diamond allocation Remove કરો?', () => {
+            const accEl = document.getElementById(`kapanAccordion_${kId}`);
+            if (accEl) accEl.remove();
+            delete activeKapans[kId];
+            recalculateTotals();
+        }, {danger:true});
     };
 
     window.applyQuickRange = function (kId) {

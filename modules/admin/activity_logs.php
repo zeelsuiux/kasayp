@@ -68,7 +68,7 @@ $adminTabs = [
                         <th>યુઝર</th>
                         <th>મોડ્યુલ (Module)</th>
                         <th>પ્રવૃત્તિ (Action)</th>
-                        <th>વિગત (Details)</th>
+                        <th>વિગત (Info)</th>
                         <th>IP એડ્રેસ</th>
                     </tr>
                 </thead>

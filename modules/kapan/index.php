@@ -51,6 +51,180 @@ foreach ($kapans as $kp) {
     $totPackets += (int)($kp['packet_count'] ?? 0);
     $totFinished += (int)($kp['finished_count'] ?? 0);
 }
+
+$masterStages = $pdo->query("
+    SELECT stage_code, stage_name, sort_order 
+    FROM processing_stages 
+    ORDER BY sort_order ASC, id ASC
+")->fetchAll(PDO::FETCH_ASSOC);
+
+$kapanIds = array_values(array_filter(array_map(fn($kp) => (int)$kp['id'], $kapans)));
+$kapanExpenseMap = [];
+$pktSummaryMap = [];
+$historyByKapan = [];
+$currentByKapan = [];
+
+if ($kapanIds !== []) {
+    $placeholders = implode(',', array_fill(0, count($kapanIds), '?'));
+    
+    // 1. Packets count & weights summary
+    $pktStmt = $pdo->prepare("
+        SELECT 
+            kapan_id,
+            COUNT(*) AS total_pcs,
+            COALESCE(SUM(weight), 0) AS rough_weight,
+            COALESCE(SUM(polish_weight), 0) AS polish_weight
+        FROM packets
+        WHERE kapan_id IN ($placeholders)
+        GROUP BY kapan_id
+    ");
+    $pktStmt->execute($kapanIds);
+    foreach ($pktStmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+        $pktSummaryMap[(int)$row['kapan_id']] = $row;
+    }
+
+    // 2. Stage history with costs
+    $historyCostExpression = "COALESCE(
+        NULLIF(pph.cost, 0),
+        CAST(JSON_UNQUOTE(JSON_EXTRACT(pph.outsource_rate_snapshot, '$.amount')) AS DECIMAL(15,2)),
+        0
+    )";
+    $expenseStmt = $pdo->prepare("
+        SELECT
+            p.kapan_id,
+            LOWER(TRIM(pph.stage)) AS stage_code,
+            COUNT(DISTINCT pph.packet_id) AS packet_pcs,
+            COALESCE(SUM(pph.input_weight), 0) AS input_weight,
+            COALESCE(SUM(pph.output_weight), 0) AS output_weight,
+            COALESCE(SUM($historyCostExpression), 0) AS stage_cost
+        FROM packet_process_history pph
+        INNER JOIN packets p ON p.id = pph.packet_id
+        WHERE p.kapan_id IN ($placeholders)
+        GROUP BY p.kapan_id, LOWER(TRIM(pph.stage))
+    ");
+    $expenseStmt->execute($kapanIds);
+    foreach ($expenseStmt->fetchAll(PDO::FETCH_ASSOC) as $expenseRow) {
+        $historyByKapan[(int)$expenseRow['kapan_id']][$expenseRow['stage_code']] = $expenseRow;
+    }
+
+    // 3. Current packets per stage
+    $curStageStmt = $pdo->prepare("
+        SELECT
+            kapan_id,
+            LOWER(TRIM(current_stage)) AS stage_code,
+            COUNT(*) AS packet_pcs,
+            COALESCE(SUM(weight), 0) AS input_weight,
+            COALESCE(SUM(polish_weight), 0) AS output_weight
+        FROM packets
+        WHERE kapan_id IN ($placeholders)
+        GROUP BY kapan_id, LOWER(TRIM(current_stage))
+    ");
+    $curStageStmt->execute($kapanIds);
+    foreach ($curStageStmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+        $currentByKapan[(int)$row['kapan_id']][$row['stage_code']] = $row;
+    }
+}
+
+foreach ($kapans as $kapan) {
+    $kapanId = (int)$kapan['id'];
+    $pktSummary = $pktSummaryMap[$kapanId] ?? null;
+    $histMap = $historyByKapan[$kapanId] ?? [];
+    $curMap = $currentByKapan[$kapanId] ?? [];
+
+    $totalPcs = (int)($pktSummary['total_pcs'] ?? $kapan['total_pcs'] ?? 0);
+    $roughWt = (float)($kapan['total_weight'] ?? 0);
+    if ($roughWt <= 0 && $pktSummary) {
+        $roughWt = (float)$pktSummary['rough_weight'];
+    }
+    $polWt = (float)($kapan['total_polish_weight'] ?? 0);
+    if ($polWt <= 0 && $pktSummary) {
+        $polWt = (float)$pktSummary['polish_weight'];
+    }
+
+    $stageRows = [];
+    // 1. Rough Purchase Row
+    $stageRows[] = [
+        'stage' => 'Rough Purchase',
+        'stage_code' => 'rough_purchase',
+        'packet_pcs' => $totalPcs > 0 ? $totalPcs : null,
+        'input_weight' => $roughWt > 0 ? $roughWt : null,
+        'output_weight' => null,
+        'stage_cost' => (float)$kapan['rough_cost'],
+    ];
+
+    $totalProcCost = 0.0;
+    // 2. All Master Stages from ERP processing_stages
+    foreach ($masterStages as $ms) {
+        $code = strtolower(trim($ms['stage_code']));
+        $hist = $histMap[$code] ?? null;
+        $cur = $curMap[$code] ?? null;
+
+        // Check potential aliases in process history or packet stages
+        if (!$hist) {
+            if ($code === 'ls' && isset($histMap['laser'])) $hist = $histMap['laser'];
+            elseif ($code === 'boil' && isset($histMap['boiling'])) $hist = $histMap['boiling'];
+            elseif ($code === 'polished' && isset($histMap['polish_stock'])) $hist = $histMap['polish_stock'];
+        }
+        if (!$cur) {
+            if ($code === 'ls' && isset($curMap['laser'])) $cur = $curMap['laser'];
+            elseif ($code === 'boil' && isset($curMap['boiling'])) $cur = $curMap['boiling'];
+            elseif ($code === 'polished' && isset($curMap['polish_stock'])) $cur = $curMap['polish_stock'];
+        }
+
+        $pcs = null;
+        $inWt = null;
+        $outWt = null;
+        $cost = 0.0;
+
+        if ($hist) {
+            $pcs = (int)$hist['packet_pcs'];
+            $inWt = (float)$hist['input_weight'];
+            $outWt = (float)$hist['output_weight'];
+            $cost = (float)$hist['stage_cost'];
+        }
+        if ($cur) {
+            $pcs = max((int)$pcs, (int)$cur['packet_pcs']);
+            $inWt = max((float)$inWt, (float)$cur['input_weight']);
+            $outWt = max((float)$outWt, (float)$cur['output_weight']);
+        }
+
+        // Fallback to Kapan header cost fields if stage history has no cost
+        if ($cost <= 0) {
+            if ($code === 'galaxy' && (float)$kapan['galaxy_cost'] > 0) {
+                $cost = (float)$kapan['galaxy_cost'];
+            } elseif (($code === 'ls' || $code === 'laser') && (float)$kapan['ls_cost'] > 0) {
+                $cost = (float)$kapan['ls_cost'];
+            } elseif (($code === 'factory' || $code === 'labour') && (float)$kapan['labour_cost'] > 0) {
+                $cost = (float)$kapan['labour_cost'];
+            } elseif (($code === 'boil' || $code === 'boiling') && (float)$kapan['other_cost'] > 0) {
+                $cost = (float)$kapan['other_cost'];
+            }
+        }
+
+        $totalProcCost += $cost;
+
+        $stageRows[] = [
+            'stage' => '#' . $ms['sort_order'] . ' ' . $ms['stage_name'],
+            'stage_code' => $ms['stage_code'],
+            'packet_pcs' => $pcs > 0 ? $pcs : null,
+            'input_weight' => $inWt > 0 ? $inWt : null,
+            'output_weight' => $outWt > 0 ? $outWt : null,
+            'stage_cost' => $cost,
+        ];
+    }
+
+    $grossCost = (float)$kapan['rough_cost'] + $totalProcCost;
+    $costPerCarat = $roughWt > 0 ? round($grossCost / $roughWt, 2) : 0.0;
+
+    $kapanExpenseMap[$kapanId] = [
+        'stage_rows' => $stageRows,
+        'processing_cost' => $totalProcCost,
+        'gross_cost' => $grossCost,
+        'cost_per_carat' => $costPerCarat,
+        'rough_weight' => $roughWt,
+        'polish_weight' => $polWt,
+    ];
+}
 ?>
 
 <!-- Page Header with Action Buttons -->
@@ -101,9 +275,9 @@ foreach ($kapans as $kp) {
             </select>
         </div>
         <div class="col-6 col-md-4 d-flex gap-2">
-            <button type="submit" class="btn btn-dark px-3"><?= svg_icon('filter', 'me-1') ?>ફિલ્ટર</button>
+            <button type="submit" class="btn btn-primary rounded-pill px-3"><?= svg_icon('filter', 'me-1') ?>ફિલ્ટર</button>
             <?php if (!empty($search) || !empty($statusFilter)): ?>
-                <a href="<?= BASE_URL ?>/modules/kapan/index.php" class="btn btn-outline-secondary">રીસેટ</a>
+                <a href="<?= BASE_URL ?>/modules/kapan/index.php" class="btn btn-outline-secondary rounded-pill px-3">રીસેટ</a>
             <?php endif; ?>
         </div>
     </form>
@@ -116,7 +290,7 @@ foreach ($kapans as $kp) {
                 <thead>
                     <tr>
                         <th style="width: 16%;">કાપન કોડ / નામ</th>
-                        <th style="width: 20%;">Rough Number(s) સંદર્ભ</th>
+                        <th style="width: 20%;">Rough No.(s) સંદર્ભ</th>
                         <th style="width: 9%;" class="text-center">કુલ નંગ</th>
                         <th style="width: 11%;" class="text-end">કુલ વજન (Ct)</th>
                         <th style="width: 12%;" class="text-end">Rough Cost</th>
@@ -128,7 +302,7 @@ foreach ($kapans as $kp) {
                 </thead>
                 <tbody>
                     <?php if (empty($kapans)): ?>
-                        <tr><td colspan="9" class="text-center py-5 text-muted">કોઈ કાપન મળ્યો નથી.</td></tr>
+                        <tr><td colspan="9" class="text-center py-5 text-muted"><div class="erp-table-empty-state"><div class="mb-2 text-primary"><?= svg_icon('boxes-stacked', '', 32) ?></div><div class="fw-bold text-dark mb-1">કોઈ કાપન મળ્યો નથી.</div><small class="text-muted">નવો કાપન બનાવવા ઉપર આપેલ બટન પર ક્લિક કરો.</small></div></td></tr>
                     <?php else: ?>
                         <?php foreach ($kapans as $k): ?>
                             <?php 
@@ -184,6 +358,33 @@ foreach ($kapans as $kp) {
                                 </td>
                                 <td class="text-end">
                                     <div class="btn-group">
+                                        <button type="button"
+                                                class="btn btn-sm btn-outline-purple"
+                                                title="Processing Stage-wise ખર્ચ જુઓ"
+                                                onclick='openKapanExpenseModal(<?= json_encode([
+                                                    "id" => (int)$k['id'],
+                                                    "code" => $k['kapan_code'],
+                                                    "name" => $k['kapan_name'],
+                                                    "total_weight" => (float)($kapanExpenseMap[(int)$k['id']]['rough_weight'] ?? $k['total_weight']),
+                                                    "total_polish_weight" => (float)($kapanExpenseMap[(int)$k['id']]['polish_weight'] ?? $k['total_polish_weight']),
+                                                    "rough_cost" => (float)$k['rough_cost'],
+                                                    "processing_cost" => (float)($kapanExpenseMap[(int)$k['id']]['processing_cost'] ?? 0),
+                                                    "gross_cost" => (float)($kapanExpenseMap[(int)$k['id']]['gross_cost'] ?? $k['rough_cost']),
+                                                    "cost_per_carat" => (float)($kapanExpenseMap[(int)$k['id']]['cost_per_carat'] ?? $k['cost_per_carat']),
+                                                    "galaxy_cost" => (float)$k['galaxy_cost'],
+                                                    "ls_cost" => (float)$k['ls_cost'],
+                                                    "labour_cost" => (float)$k['labour_cost'],
+                                                    "other_cost" => (float)$k['other_cost'],
+                                                    "stage_costs" => $kapanExpenseMap[(int)$k['id']]['stage_rows'] ?? []
+                                                ], JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) ?>)'>
+                                            <?= svg_icon('calculator') ?>
+                                        </button>
+                                        <a href="<?= BASE_URL ?>/modules/kapan/view.php?id=<?= (int)$k['id'] ?>&fullscreen=1"
+                                           class="btn btn-sm btn-outline-secondary"
+                                           title="આ Kapan fullscreenમાં ખોલો"
+                                           aria-label="આ Kapan fullscreenમાં ખોલો">
+                                            <?= svg_icon('expand') ?>
+                                        </a>
                                         <a href="<?= BASE_URL ?>/modules/kapan/view.php?id=<?= $k['id'] ?>" class="btn btn-sm btn-outline-primary" title="વિગત જુઓ">
                                             <?= svg_icon('eye') ?>
                                         </a>
@@ -205,6 +406,74 @@ foreach ($kapans as $kp) {
                     <?php endif; ?>
                 </tbody>
             </table>
+        </div>
+    </div>
+</div>
+
+<!-- Kapan Processing Expense Modal -->
+<div class="modal fade" id="kapanExpenseModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-lg">
+        <div class="modal-content border-0 shadow-lg" style="border-radius:20px; overflow:hidden;">
+            <div class="modal-header border-bottom py-3 px-4 bg-light">
+                <div class="d-flex align-items-center gap-2">
+                    <span class="p-2 rounded-3 bg-primary-subtle text-primary">
+                        <?= svg_icon('calculator', '', 18) ?>
+                    </span>
+                    <div>
+                        <h5 class="modal-title fw-bold text-dark mb-0" id="kapanExpenseTitle">Kapan Stage-wise ખર્ચ</h5>
+                        <div class="small text-muted" id="kapanExpenseSubtitle">કાપન પ્રોસેસિંગ પડતર વિશ્લેષણ</div>
+                    </div>
+                </div>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body px-4 pt-3 pb-4">
+                <div class="row g-2 mb-3">
+                    <div class="col-6 col-md-3">
+                        <div class="p-2.5 rounded-3 border bg-light text-center h-100">
+                            <div class="small text-muted fw-semibold mb-1">Rough ખરીદી ખર્ચ</div>
+                            <strong id="kepRoughCost" class="font-mono fs-6 text-dark d-block">₹0.00</strong>
+                        </div>
+                    </div>
+                    <div class="col-6 col-md-3">
+                        <div class="p-2.5 rounded-3 border bg-light text-center h-100">
+                            <div class="small text-muted fw-semibold mb-1">કુલ Processing ખર્ચ</div>
+                            <strong id="kepProcessingCost" class="font-mono fs-6 text-primary d-block">₹0.00</strong>
+                        </div>
+                    </div>
+                    <div class="col-6 col-md-3">
+                        <div class="p-2.5 rounded-3 border bg-light text-center h-100">
+                            <div class="small text-muted fw-semibold mb-1">કુલ Kapan પડતર</div>
+                            <strong id="kepTotalCost" class="font-mono fs-6 text-indigo d-block" style="color:#4f46e5;">₹0.00</strong>
+                        </div>
+                    </div>
+                    <div class="col-6 col-md-3">
+                        <div class="p-2.5 rounded-3 border bg-light text-center h-100">
+                            <div class="small text-muted fw-semibold mb-1">પડતર / Ct</div>
+                            <strong id="kepPerCaratCost" class="font-mono fs-6 text-success d-block">₹0.00</strong>
+                        </div>
+                    </div>
+                </div>
+                <div class="table-responsive border rounded-3">
+                    <table class="table table-sm table-bordered align-middle mb-0 w-100">
+                        <thead class="table-light">
+                            <tr class="text-uppercase small text-muted">
+                                <th class="ps-3 py-2">Processing Stage</th>
+                                <th class="text-center py-2">Diamond Pcs</th>
+                                <th class="text-end py-2">Input Wt</th>
+                                <th class="text-end py-2">Output Wt</th>
+                                <th class="text-end pe-3 py-2">Stage ખર્ચ</th>
+                            </tr>
+                        </thead>
+                        <tbody id="kapanExpenseStageBody"></tbody>
+                    </table>
+                </div>
+            </div>
+            <div class="modal-footer border-top bg-light py-2 px-4 d-flex justify-content-between">
+                <a id="kepCostingDetailLink" href="#" class="btn btn-sm btn-outline-primary fw-semibold px-3">
+                    <?= svg_icon('chart-pie', 'me-1') ?>સંપૂર્ણ Costing & Shape વિશ્લેષણ
+                </a>
+                <button type="button" class="btn btn-sm btn-secondary px-3" data-bs-dismiss="modal">બંધ કરો</button>
+            </div>
         </div>
     </div>
 </div>
@@ -241,6 +510,97 @@ foreach ($kapans as $kp) {
 </div>
 
 <script>
+window.openKapanExpenseModal = function(data) {
+    if (!data) return;
+    const escapeModalText = function(value) {
+        const node = document.createElement('div');
+        node.textContent = String(value ?? '');
+        return node.innerHTML;
+    };
+    const formatInr = function(value) {
+        return '₹' + Number(value || 0).toLocaleString('en-IN', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+    };
+    const formatWeight = function(value) {
+        return Number(value || 0).toLocaleString('en-IN', {minimumFractionDigits: 3, maximumFractionDigits: 3}) + ' Ct';
+    };
+
+    document.getElementById('kapanExpenseTitle').textContent =
+        (data.code || '') + ' — ' + (data.name || '') + ' Stage-wise ખર્ચ';
+
+    if (document.getElementById('kapanExpenseSubtitle')) {
+        document.getElementById('kapanExpenseSubtitle').textContent =
+            (data.name || 'Kapan') + ' ની તમામ સ્ટેજવાર પ્રોસેસિંગ વિગતો';
+    }
+
+    if (document.getElementById('kepRoughCost')) {
+        document.getElementById('kepRoughCost').textContent = formatInr(data.rough_cost);
+    }
+    if (document.getElementById('kepProcessingCost')) {
+        document.getElementById('kepProcessingCost').textContent = formatInr(data.processing_cost);
+    }
+    if (document.getElementById('kepTotalCost')) {
+        document.getElementById('kepTotalCost').textContent = formatInr(data.gross_cost || (Number(data.rough_cost || 0) + Number(data.processing_cost || 0)));
+    }
+    if (document.getElementById('kepPerCaratCost')) {
+        document.getElementById('kepPerCaratCost').textContent = formatInr(data.cost_per_carat);
+    }
+    if (document.getElementById('kepCostingDetailLink') && data.id) {
+        document.getElementById('kepCostingDetailLink').href = '<?= BASE_URL ?>/modules/costing/view_kapan_costing.php?id=' + data.id;
+    }
+
+    const stageBody = document.getElementById('kapanExpenseStageBody');
+    const stageCosts = Array.isArray(data.stage_costs) ? data.stage_costs : [];
+
+    const weightSummaryRows =
+        '<tr class="table-light">' +
+            '<th colspan="2" class="ps-3 py-2">કાપનનું કુલ Rough વજન</th>' +
+            '<td colspan="3" class="text-end fw-bold pe-3 py-2 font-mono text-dark">' + formatWeight(data.total_weight) + '</td>' +
+        '</tr>' +
+        '<tr class="table-success">' +
+            '<th colspan="2" class="ps-3 py-2">Polish પછીનું કુલ વજન</th>' +
+            '<td colspan="3" class="text-end fw-bold pe-3 py-2 font-mono text-success">' + formatWeight(data.total_polish_weight) + '</td>' +
+        '</tr>';
+
+    if (stageCosts.length === 0) {
+        stageBody.innerHTML = weightSummaryRows +
+            '<tr><td colspan="5" class="text-center text-muted py-4">હજુ processing stage ખર્ચ record નથી.</td></tr>';
+    } else {
+        let total = 0;
+        stageBody.innerHTML = weightSummaryRows + stageCosts.map(function(row) {
+            const cost = Number(row.stage_cost || 0);
+            total += cost;
+            const stageName = String(row.stage || '');
+            const packetPcs = (row.packet_pcs === null || row.packet_pcs === undefined || row.packet_pcs === '')
+                ? '<span class="text-muted">-</span>'
+                : Number(row.packet_pcs) + ' Pcs';
+            const inputWeight = (row.input_weight === null || row.input_weight === undefined || row.input_weight === '')
+                ? '<span class="text-muted">-</span>'
+                : formatWeight(row.input_weight);
+            const outputWeight = (row.output_weight === null || row.output_weight === undefined || row.output_weight === '')
+                ? '<span class="text-muted">-</span>'
+                : formatWeight(row.output_weight);
+
+            const isRough = stageName.toLowerCase().indexOf('rough') !== -1;
+            const rowClass = isRough ? 'table-light' : '';
+            const costClass = cost > 0 ? 'text-primary fw-bold' : 'text-muted';
+
+            return '<tr class="' + rowClass + '">' +
+                '<td class="ps-3 py-2"><strong class="text-dark">' + escapeModalText(stageName) + '</strong></td>' +
+                '<td class="text-center font-mono py-2">' + packetPcs + '</td>' +
+                '<td class="text-end font-mono py-2">' + inputWeight + '</td>' +
+                '<td class="text-end font-mono py-2">' + outputWeight + '</td>' +
+                '<td class="text-end font-mono pe-3 py-2 ' + costClass + '">' + formatInr(cost) + '</td>' +
+            '</tr>';
+        }).join('') +
+        '<tr class="table-primary">' +
+            '<td colspan="4" class="text-end fw-bold ps-3 py-2">કુલ Kapan ખર્ચ:</td>' +
+            '<td class="text-end fw-bold text-primary pe-3 py-2 font-mono fs-6">' + formatInr(total) + '</td>' +
+        '</tr>';
+    }
+
+    bootstrap.Modal.getOrCreateInstance(document.getElementById('kapanExpenseModal')).show();
+};
+
 function confirmDeleteKapan(id, code, name) {
     document.getElementById('modal_delete_kapan_id').value = id;
     document.getElementById('modal_delete_kapan_code').innerText = code;

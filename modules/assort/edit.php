@@ -481,7 +481,7 @@ $editLotShort = (($task['source_type'] ?? '') === 'boil_reassort')
                                     <th style="width: 18%;">Assort No (હાયરાર્કી) *</th>
                                     <th style="width: 25%;">ભાગનું નામ (Part Name) *</th>
                                     <th style="width: 9%;">નંગ (PCs)</th>
-                                    <th style="width: 14%;">વજન (Weight Ct) *</th>
+                                    <th style="width: 14%;">વજન (Wt Ct) *</th>
                                     <th style="width: 14%;">અંદાજિત ભાવ (Rate ₹/Ct)</th>
                                     <th style="width: 14%;">અંદાજિત રકમ (Total ₹)</th>
                                     <th style="width: 6%;" class="text-center">એક્શન</th>
@@ -504,13 +504,13 @@ $editLotShort = (($task['source_type'] ?? '') === 'boil_reassort')
                                         </div>
                                     </td>
                                     <td>
-                                        <div class="input-group" title="કુલ સરેરાશ કેરેટ દીઠ ભાવ (Total Average Ct Price)">
+                                        <div class="input-group" title="કુલ સરેરાશ કેરેટ દીઠ ભાવ (Total Avg Ct Price)">
                                             <span class="input-group-text font-mono text-success fw-bold" style="font-size: 0.75rem;">₹/ct</span>
                                             <input type="text" id="footer_avg_rate" class="form-control font-mono fw-bold text-end text-success bg-white" value="0.00" readonly placeholder="Avg ₹">
                                         </div>
                                     </td>
                                     <td>
-                                        <div class="input-group" title="કુલ અંદાજિત કિંમત (Total Amount)">
+                                        <div class="input-group" title="કુલ અંદાજિત કિંમત (Total Amt)">
                                             <span class="input-group-text font-mono text-primary fw-bold" style="font-size: 0.75rem;">₹</span>
                                             <input type="text" id="footer_total_amount" class="form-control font-mono fw-bold text-end text-primary bg-white" value="0.00" readonly placeholder="Total ₹">
                                         </div>
@@ -626,7 +626,7 @@ $editLotShort = (($task['source_type'] ?? '') === 'boil_reassort')
                         <div class="d-flex gap-2">
                             <a href="<?= BASE_URL ?>/modules/assort/view.php?id=<?= $id ?>" class="btn btn-outline-secondary px-4">રદ કરો</a>
                             <button type="submit" id="submit_assort_btn" class="btn btn-primary px-4 fw-bold shadow-sm">
-                                <?= svg_icon('check-double', 'me-1') ?>ફેરફારો સેવ કરો (Save Changes)
+                                <?= svg_icon('check-double', 'me-1') ?>ફેરફારો સેવ કરો (Save)
                             </button>
                         </div>
                     </div>

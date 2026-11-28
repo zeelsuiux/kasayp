@@ -156,7 +156,7 @@ require_once __DIR__ . '/../../includes/header.php';
                 <div class="erp-card-header">
                     <h6 class="header-title">
                         <span class="header-icon icon-rose"><?= svg_icon('fire-burner') ?></span>
-                        ૧. બેચ વિગત (Boil Batch Information)
+                        ૧. બેચ વિગત (Boil Batch Info)
                     </h6>
                     
                 </div>
@@ -226,7 +226,7 @@ require_once __DIR__ . '/../../includes/header.php';
                     <?php endif; ?>
 
                     <div class="mt-3">
-                        <label class="form-label small fw-bold text-muted">બોઈલ પરિણામ / આઉટપુટ વિકલ્પ (Boil Action)</label>
+                        <label class="form-label small fw-bold text-muted">બોઈલ ક્રિયા (Boil Action)</label>
                         <div class="row g-2 mb-3">
                             <div class="col-md-4">
                                 <label class="border rounded-3 p-2.5 d-flex align-items-start gap-2 bg-light cursor-pointer h-100">

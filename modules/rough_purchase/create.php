@@ -25,6 +25,7 @@ $activeSafes = get_active_safes();
 $activeDabbas = get_active_dabbas();
 $activeTags = get_active_tags();
 $activeProcessTags = get_active_process_tags();
+$activeRoughColorTags = get_all_color_tags_with_descriptions('rough', true);
 
 $defaultPurchaseNo = generate_next_code('R-PUR', 'rough_purchases', 'purchase_no');
 $defaultDate = date('Y-m-d');
@@ -96,6 +97,8 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
     $destination     = trim($_POST['destination'] ?? 'Surat');
     $tag             = trim($_POST['tag'] ?? 'Rough');
     $processTag      = trim($_POST['process_tag'] ?? 'Assort');
+    $colorTag        = !empty($_POST['color_tag']) ? trim($_POST['color_tag']) : null;
+    $colorDescription= !empty($_POST['color_description']) ? trim($_POST['color_description']) : null;
 
     if ($partyId <= 0 || $weight <= 0) {
         set_flash('error', 'કૃપા કરીને પાર્ટી અને વજન યોગ્ય રીતે દાખલ કરો.');
@@ -111,18 +114,28 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
         try {
             $pdo->beginTransaction();
 
+            // Validate bank balance if paid amount or brokerage is debited upfront
+            $totalDebitNeeded = ($bankAccountId && $paidAmount > 0 ? $paidAmount : 0.0) + 
+                                ($brokerageStatus === 'paid' && $bankAccountId && $brokerageAmount > 0 ? $brokerageAmount : 0.0);
+            if ($bankAccountId && $totalDebitNeeded > 0) {
+                $chk = check_bank_account_balance($bankAccountId, $totalDebitNeeded);
+                if (!$chk['sufficient']) {
+                    throw new Exception($chk['message']);
+                }
+            }
+
             $stmt = $pdo->prepare("INSERT INTO rough_purchases (
                 purchase_no, purchase_date, payment_currency, party_id, broker_id, pcs, weight, available_weight, available_pcs,
                 dollar_per_carat, dollar_rate, price_per_carat_inr, payment_amount, brokerage_percent,
                 brokerage_amount, gst_percent, ac_percent, ac_amount, gst_amount, ac_gst_amount, net_payment, due_days, due_date, party_payment_status,
                 paid_amount, chukvya_date, brokerage_payment_status, brokerage_chukvya_date, bank_account_id,
-                product_description, safe, dabba, destination, tag, process_tag, status, created_by
+                product_description, safe, dabba, destination, tag, process_tag, color_tag, color_description, status, created_by
             ) VALUES (
                 ?, ?, ?, ?, ?, ?, ?, ?, ?,
                 ?, ?, ?, ?, ?,
                 ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
                 ?, ?, ?, ?, ?,
-                ?, ?, ?, ?, ?, ?, 'in_stock', ?
+                ?, ?, ?, ?, ?, ?, ?, ?, 'in_stock', ?
             )");
 
             $stmt->execute([
@@ -130,7 +143,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
                 $dollarPerCarat, $dollarRate, $pricePerCarat, $paymentAmount, $brokeragePct,
                 $brokerageAmount, $gstPercent, $acPercent, $acAmount, $gstAmount, $acGstAmount, $netPayment, $dueDays, $dueDate, $partyStatus,
                 $paidAmount, $chukvyaDate, $brokerageStatus, $brokerageChukvyaDate, $bankAccountId,
-                $description, $safe, $dabba, $destination, $tag, $processTag, $user['id']
+                $description, $safe, $dabba, $destination, $tag, $processTag, $colorTag, $colorDescription, $user['id']
             ]);
 
             $purchaseId = (int)$pdo->lastInsertId();
@@ -219,7 +232,7 @@ require_once __DIR__ . '/../../includes/header.php';
                             <input type="text" name="purchase_no" class="form-control fw-bold bg-light font-mono" value="<?= e($defaultPurchaseNo) ?>" required>
                         </div>
                         <div class="col-md-6">
-                            <label class="form-label small fw-bold text-muted">ખરીદી તારીખ (Purchase Date) *</label>
+                            <label class="form-label small fw-bold text-muted">ખરીદી તારીખ (Pur. Date) *</label>
                             <input type="date" name="purchase_date" id="purchase_date" class="form-control" value="<?= e($defaultDate) ?>" required>
                         </div>
 
@@ -233,7 +246,7 @@ require_once __DIR__ . '/../../includes/header.php';
                             </select>
                         </div>
                         <div class="col-md-6">
-                            <label class="form-label small fw-bold text-muted">દલાલ (Broker Name)</label>
+                            <label class="form-label small fw-bold text-muted">દલાલ (Broker)</label>
                             <select name="broker_id" class="form-select">
                                 <option value="">Direct (કોઈ દલાલ નથી)</option>
                                 <?php foreach ($brokers as $br): ?>
@@ -306,6 +319,36 @@ require_once __DIR__ . '/../../includes/header.php';
                             <small class="text-muted" style="font-size: 0.72rem;">૧ પ્રોસેસ ટેગ સિલેક્ટ કરો (Sell, Hold, Assort)</small>
                         </div>
 
+                        <!-- Color Tag & Color Description (રફ કલર માસ્ટર) -->
+                        <div class="col-md-6">
+                            <label class="form-label small fw-bold text-dark d-flex align-items-center justify-content-between mb-1.5">
+                                <span><?= svg_icon('palette', 'text-warning me-1') ?>COLOR TAG (કલર ટેગ)</span>
+                                <a href="<?= BASE_URL ?>/modules/admin/settings.php?tab=rough_colors" target="_blank" class="text-decoration-none small text-warning-emphasis fw-medium" style="font-size: 0.75rem;">
+                                    <?= svg_icon('plus', 'me-0.5', 12) ?>સેટિંગ્સમાં નવો કલર ટેગ
+                                </a>
+                            </label>
+                            <select name="color_tag" id="rough_color_tag_select" class="form-select fw-semibold no-search">
+                                <option value="">-- કલર ટેગ પસંદ કરો (Select Color Tag) --</option>
+                                <?php foreach ($activeRoughColorTags as $rct): ?>
+                                    <option value="<?= e($rct['tag_name']) ?>" data-tag-id="<?= (int)$rct['id'] ?>" data-hex="<?= e($rct['color_hex']) ?>">
+                                        <?= e($rct['tag_name']) ?>
+                                    </option>
+                                <?php endforeach; ?>
+                            </select>
+                            <small class="text-muted" style="font-size: 0.72rem;">રફ હીરાનો મુખ્ય કલર ગ્રૂપ (White, LB, DB, Cape/Yellow, Greenish, Grey, Fancy વગેરે)</small>
+                        </div>
+
+                        <div class="col-md-6">
+                            <label class="form-label small fw-bold text-dark d-flex align-items-center justify-content-between mb-1.5">
+                                <span><?= svg_icon('tag', 'text-info me-1') ?>COLOR DESCRIPTION (કલર વિગત / શેડ)</span>
+                                <span class="text-muted small" style="font-size: 0.75rem;">ટેગ મુજબ ફિલ્ટર</span>
+                            </label>
+                            <select name="color_description" id="rough_color_desc_select" class="form-select fw-semibold no-search">
+                                <option value="">-- પહેલા કલર ટેગ પસંદ કરો (Select Color Tag First) --</option>
+                            </select>
+                            <small class="text-muted" style="font-size: 0.72rem;">કલર ટેગ પસંદ કરતાં તેના ચોક્કસ શેડ્સ દેખાશે (દા.ત. Clean White, Milky, LB 1, વગેરે)</small>
+                        </div>
+
                         <div class="col-12">
                             <label class="form-label small fw-bold text-muted">માલનું વર્ણન / ક્વોલિટી વિગત (DETAIL / Description)</label>
                             <input type="text" name="product_description" class="form-control" placeholder="દા.ત. Makeables, Botswana Lot, ORANGE-PINK, 8GRN YELLOW">
@@ -319,7 +362,7 @@ require_once __DIR__ . '/../../includes/header.php';
                 <div class="erp-card-header">
                     <h6 class="header-title">
                         <span class="header-icon icon-emerald"><?= svg_icon('calculator') ?></span>
-                        ૨. વજન, ભાવ અને ગણતરી (Weight, Rates & Commercial Engine)
+                        ૨. વજન, ભાવ અને ગણતરી (Wt, Rates & Commercial Engine)
                     </h6>
                     
                 </div>
@@ -335,7 +378,7 @@ require_once __DIR__ . '/../../includes/header.php';
                             </div>
                         </div>
                         <div class="col-md-5">
-                            <label class="form-label small fw-bold text-primary">કુલ રફ વજન (Total Weight Carats) *</label>
+                            <label class="form-label small fw-bold text-primary">કુલ રફ વજન (Total Wt Carats) *</label>
                             <div class="input-group">
                                 <input min="0" type="number" step="0.01" name="weight" id="weight" class="form-control form-control-lg fw-bold text-primary font-mono" placeholder="0.00" required oninput="if(parseFloat(this.value)<0) this.value=0;">
                                 <span class="input-group-text fw-bold text-primary">Ct</span>
@@ -522,58 +565,6 @@ require_once __DIR__ . '/../../includes/header.php';
                             <input type="date" name="due_date" id="due_date" class="form-control bg-light font-mono" value="<?= $defaultDueDate ?>" required>
                         </div>
 
-                        <div class="mb-3">
-                            <label class="form-label small fw-bold text-muted">પાર્ટી ચુકવણી સ્થિતિ (Payment Status) *</label>
-                            <select name="party_payment_status" id="payment_status_select" class="form-select no-search fw-semibold">
-                                <option value="pending" selected>🕒 Pending (બાકી મુદત)</option>
-                                <option value="partial">⏳ Partial (અંશતઃ ચૂકવેલ)</option>
-                                <option value="paid">✅ Paid (પૂરેપૂરું ચૂકવાઈ ગયું)</option>
-                            </select>
-                        </div>
-
-                        <!-- Pending Notice Box -->
-                        <div id="pending_payment_notice" class="alert alert-soft-warning py-2 px-3 small mb-3 border">
-                            <?= svg_icon('clock', 'me-1 text-warning') ?>
-                            બિલ નિયત મુદતે બાકી રહેશે.
-                        </div>
-
-                        <!-- Conditional Payment Settlement Box -->
-                        <div id="conditional_payment_box" style="display: none;" class="p-3 bg-light rounded-3 border mb-3">
-                            <div class="mb-2">
-                                <label class="form-label small fw-bold text-muted">ચૂકવેલ રકમ (Paid Amount INR) *</label>
-                                <input type="number" step="0.01" name="paid_amount" id="paid_amount" class="form-control fw-bold font-mono" value="0.00">
-                            </div>
-                            <div class="mb-2">
-                                <label class="form-label small fw-bold text-muted">ચૂકવ્યા તારીખ (Payment Date)</label>
-                                <input type="date" name="chukvya_date" class="form-control" value="<?= date('Y-m-d') ?>">
-                            </div>
-                            <div>
-                                <label class="form-label small fw-bold text-muted">બેંક / કેશ ખાતું (Bank Account)</label>
-                                <select name="bank_account_id" class="form-select">
-                                    <option value="">ખાતું પસંદ કરો...</option>
-                                    <?php foreach ($bankAccounts as $acc): ?>
-                                        <option value="<?= $acc['id'] ?>"><?= e($acc['account_name']) ?> (Bal: <?= format_inr($acc['current_balance']) ?>)</option>
-                                    <?php endforeach; ?>
-                                </select>
-                            </div>
-                        </div>
-
-                        <!-- Brokerage Settlement Option -->
-                        <div class="p-3 bg-light-subtle rounded-3 border mb-3">
-                            <div class="form-subhead mb-2" style="font-size: 0.8125rem;">દલાલી સ્થિતિ (Brokerage Status)</div>
-                            <div class="row g-2">
-                                <div class="col-6">
-                                    <select name="brokerage_payment_status" class="form-select form-select-sm no-search">
-                                        <option value="pending" selected>દલાલી બાકી</option>
-                                        <option value="paid">દલાલી ચૂકવાઈ</option>
-                                    </select>
-                                </div>
-                                <div class="col-6">
-                                    <input type="date" name="brokerage_chukvya_date" class="form-control form-control-sm">
-                                </div>
-                            </div>
-                        </div>
-
                         <div class="d-grid gap-2 pt-2">
                             <button type="submit" class="btn btn-primary btn-lg fw-bold shadow-sm">
                                 <?= svg_icon('floppy-disk', 'me-2') ?>Rough ખરીદી સેવ કરો
@@ -626,6 +617,88 @@ document.addEventListener('DOMContentLoaded', function() {
 
     setupRadioGroup('#tag_radio_group', 'border-primary', 'bg-primary-subtle');
     setupRadioGroup('#ptag_radio_group', 'border-success', 'bg-success-subtle');
+
+    // Master Rough Color Tag & Description Dropdown sync
+    const roughColorMaster = <?= json_encode($activeRoughColorTags, JSON_UNESCAPED_UNICODE) ?>;
+    const roughColorTagSelect = document.getElementById('rough_color_tag_select');
+    const roughColorDescSelect = document.getElementById('rough_color_desc_select');
+
+    function populateRoughColorDescriptions(selectedTagName, preserveVal = '') {
+        if (!roughColorDescSelect) return;
+        
+        const selectedTagVal = (selectedTagName || '').trim().toLowerCase();
+        const selOpt = roughColorTagSelect ? roughColorTagSelect.options[roughColorTagSelect.selectedIndex] : null;
+        const selectedTagId = selOpt ? selOpt.getAttribute('data-tag-id') : null;
+
+        const matchedTag = roughColorMaster.find(t => {
+            if (!selectedTagVal) return false;
+            if (selectedTagId && parseInt(t.id, 10) === parseInt(selectedTagId, 10)) return true;
+            const tName = (t.tag_name || '').trim().toLowerCase();
+            const tCode = (t.tag_code || '').trim().toLowerCase();
+            if (tName === selectedTagVal || tCode === selectedTagVal) return true;
+            if (selectedTagVal.startsWith(tName) || tName.startsWith(selectedTagVal)) return true;
+            return false;
+        });
+
+        roughColorDescSelect.innerHTML = '';
+
+        if (matchedTag && matchedTag.descriptions && matchedTag.descriptions.length > 0) {
+            const defOpt = document.createElement('option');
+            defOpt.value = '';
+            defOpt.textContent = '-- કલર વિગત પસંદ કરો (Select Description) --';
+            roughColorDescSelect.appendChild(defOpt);
+
+            matchedTag.descriptions.forEach(d => {
+                const opt = document.createElement('option');
+                opt.value = d.description_name;
+                opt.textContent = d.description_name + (d.description_code ? ' (' + d.description_code + ')' : '');
+                if (preserveVal && preserveVal === d.description_name) {
+                    opt.selected = true;
+                }
+                roughColorDescSelect.appendChild(opt);
+            });
+        } else if (selectedTagVal) {
+            const opt = document.createElement('option');
+            opt.value = '';
+            opt.textContent = '-- કોઈ વિગત ઉપલબ્ધ નથી (No Description) --';
+            roughColorDescSelect.appendChild(opt);
+        } else {
+            const opt = document.createElement('option');
+            opt.value = '';
+            opt.textContent = '-- પહેલા કલર ટેગ પસંદ કરો (Select Color Tag First) --';
+            roughColorDescSelect.appendChild(opt);
+        }
+
+        // If TomSelect is initialized on roughColorDescSelect, synchronize its options
+        if (roughColorDescSelect.tomselect) {
+            const ts = roughColorDescSelect.tomselect;
+            ts.clear(true);
+            ts.clearOptions();
+            Array.from(roughColorDescSelect.options).forEach(o => {
+                ts.addOption({ value: o.value, text: o.textContent });
+            });
+            if (preserveVal) {
+                ts.setValue(preserveVal, true);
+            }
+            ts.refreshOptions(false);
+        }
+    }
+
+    roughColorTagSelect?.addEventListener('change', function() {
+        populateRoughColorDescriptions(this.value);
+    });
+
+    if (roughColorTagSelect && roughColorTagSelect.tomselect) {
+        roughColorTagSelect.tomselect.on('change', function(val) {
+            populateRoughColorDescriptions(val);
+        });
+    }
+
+    if (roughColorTagSelect && roughColorTagSelect.value) {
+        populateRoughColorDescriptions(roughColorTagSelect.value);
+    } else {
+        populateRoughColorDescriptions('');
+    }
 });
 </script>
 

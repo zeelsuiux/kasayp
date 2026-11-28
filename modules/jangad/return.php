@@ -251,6 +251,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $bankAccId      = !empty($_POST['bank_account_id']) ? (int)$_POST['bank_account_id'] : null;
         $batchNotes     = trim((string)($_POST['notes'] ?? ''));
 
+        if ($bankAccId) {
+            $chkAcc = $pdo->prepare("SELECT currency, account_name FROM bank_accounts WHERE id = ?");
+            $chkAcc->execute([$bankAccId]);
+            $accRow = $chkAcc->fetch();
+            if ($accRow && ($accRow['currency'] ?? 'INR') !== 'INR') {
+                throw new \RuntimeException("જાંગડ વેચાણ કલેક્શન માત્ર INR ખાતામાં જ જમા લઈ શકાય છે. પસંદ કરેલ ખાતું {$accRow['currency']} ચલણનું છે.");
+            }
+        }
+
         $candidateIds = array_values(array_unique(array_filter(array_map('intval', array_merge(
             array_keys((array)$soldPcsMap),
             array_keys((array)$soldWtMap),
@@ -586,7 +595,7 @@ $bankAccounts = [];
 $defaultSaleInv = '';
 if (empty($kapanAssignments) && $hasPendingSalesItems) {
     $brokers = get_parties_by_role('polish_sale_broker', 'broker');
-    $bankAccounts = $pdo->query("SELECT id, account_name, current_balance FROM bank_accounts WHERE status = 'active'")->fetchAll(PDO::FETCH_ASSOC);
+    $bankAccounts = $pdo->query("SELECT id, account_name, current_balance, currency FROM bank_accounts WHERE status = 'active'")->fetchAll(PDO::FETCH_ASSOC);
     $defaultSaleInv = generate_next_code('P-INV', 'polish_sales', 'invoice_no');
 }
 
@@ -889,9 +898,11 @@ require_once __DIR__ . '/../../includes/header.php';
                             <div class="col-6 col-md-3">
                                 <label class="form-label small fw-semibold mb-1">બેંક / રોકડ ખાતું</label>
                                 <select name="bank_account_id" class="form-select form-select-sm">
-                                    <option value="">ખાતું પસંદ કરો...</option>
+                                    <option value="">ખાતું પસંદ કરો (INR)...</option>
                                     <?php foreach ($bankAccounts as $ba): ?>
-                                        <option value="<?= (int)$ba['id'] ?>"><?= e($ba['account_name']) ?></option>
+                                        <?php if (($ba['currency'] ?? 'INR') === 'INR'): ?>
+                                            <option value="<?= (int)$ba['id'] ?>"><?= e($ba['account_name']) ?> (INR)</option>
+                                        <?php endif; ?>
                                     <?php endforeach; ?>
                                 </select>
                             </div>
@@ -992,7 +1003,7 @@ require_once __DIR__ . '/../../includes/header.php';
                                             <tr>
                                                 <th>Assign No.</th>
                                                 <th class="text-end">Assigned Wt</th>
-                                                <th>Sub Number(s) & જમા વિગતો</th>
+                                                <th>Sub No.(s) & જમા વિગતો</th>
                                                 <th class="text-end">Total Received</th>
                                                 <th class="text-end">Pending Wt</th>
                                                 <th class="text-end">Tops (Ct)</th>
@@ -1222,13 +1233,13 @@ require_once __DIR__ . '/../../includes/header.php';
                     </div>
 
                     <div class="mb-3">
-                        <label class="form-label small fw-bold text-muted">Sub Number (સિસ્ટમ જનરેટેડ) *</label>
+                        <label class="form-label small fw-bold text-muted">Sub No. (સિસ્ટમ જનરેટેડ) *</label>
                         <input type="text" id="modal_sub_number_disp" class="form-control font-mono fw-bold bg-light" readonly>
                         <div class="small text-muted mt-1" style="font-size: 0.72rem;">હાયરાર્કીકલ સબ-નંબર આપમેળે અસાઇન થાય છે.</div>
                     </div>
 
                     <div class="mb-3">
-                        <label class="form-label small fw-bold text-primary">જમા વજન (Received Weight Carats) *</label>
+                        <label class="form-label small fw-bold text-primary">જમા વજન (Received Wt Carats) *</label>
                         <div class="input-group">
                             <input type="number" step="0.01" min="0.001" name="received_weight" id="modal_received_weight_input" class="form-control font-mono fw-bold fs-5 text-primary" placeholder="0.00" required>
                             <span class="input-group-text font-mono fw-bold text-primary">Ct</span>
@@ -1288,7 +1299,7 @@ require_once __DIR__ . '/../../includes/header.php';
                                 <strong class="font-mono text-success" id="modal_finalize_returned_wt">0.000 Ct</strong>
                             </div>
                             <div class="col-12 pt-2 border-top">
-                                <span class="text-dark fw-bold d-block">તફાવત વજન (Difference Weight):</span>
+                                <span class="text-dark fw-bold d-block">તફાવત વજન (Difference Wt):</span>
                                 <span class="fs-4 fw-bold font-mono text-danger" id="modal_finalize_tops_wt">0.000 Ct</span>
                             </div>
                         </div>
@@ -1390,12 +1401,11 @@ function submitQuickReturn(itemId, defaultPcs, defaultWt) {
             wt = curWt;
         }
     }
-    if (!confirm(`${pcs} Pcs (${wt.toFixed(3)} Ct) સીધા જ '${kapanName}' સ્ટોકમાં પાછા જમા કરવા છે?`)) {
-        return;
-    }
-    document.getElementById('qr_item_id').value = itemId;
-    document.getElementById('qr_ret_pcs').value = pcs;
-    document.getElementById('qr_ret_wt').value = wt.toFixed(3);
+    erpConfirmAction(`${pcs} Pcs (${wt.toFixed(3)} Ct) '${kapanName}' stockમાં return કરો?`, () => {
+        document.getElementById('qr_item_id').value = itemId;
+        document.getElementById('qr_ret_pcs').value = pcs;
+        document.getElementById('qr_ret_wt').value = wt.toFixed(3);
+    }, {danger:false, confirmText:'Return'});
     document.getElementById('quickReturnForm').submit();
 }
 

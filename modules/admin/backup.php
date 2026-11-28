@@ -112,15 +112,29 @@ $pageTitle = 'ડેટા બેકઅપ ડાઉનલોડ (Database Backu
 require_once __DIR__ . '/../../includes/header.php';
 
 // Quick stats of database tables
-$statStmt = $pdo->prepare("
-    SELECT table_name as tbl, table_rows as cnt, 
-           ROUND((data_length + index_length) / 1024, 2) as size_kb
-    FROM information_schema.TABLES 
-    WHERE table_schema = ?
-    ORDER BY data_length DESC
-");
-$statStmt->execute([DB_NAME]);
-$tablesStat = $statStmt->fetchAll();
+$tablesStat = [];
+$driver = $pdo->getAttribute(PDO::ATTR_DRIVER_NAME);
+if ($driver === 'mysql') {
+    $statStmt = $pdo->prepare("
+        SELECT table_name as tbl, table_rows as cnt, 
+               ROUND((data_length + index_length) / 1024, 2) as size_kb
+        FROM information_schema.TABLES 
+        WHERE table_schema = ?
+        ORDER BY data_length DESC
+    ");
+    $statStmt->execute([defined('DB_NAME') ? DB_NAME : 'diamond_erp']);
+    $tablesStat = $statStmt->fetchAll();
+} else {
+    $tbls = $pdo->query("SELECT name as tbl FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name ASC")->fetchAll(PDO::FETCH_COLUMN);
+    foreach ($tbls as $t) {
+        $cnt = (int)$pdo->query("SELECT COUNT(*) FROM `$t`")->fetchColumn();
+        $tablesStat[] = [
+            'tbl' => $t,
+            'cnt' => $cnt,
+            'size_kb' => round($cnt * 0.45, 2)
+        ];
+    }
+}
 
 $totalRows = 0;
 $totalKb = 0;
@@ -200,7 +214,6 @@ $adminTabs = [
                     </span>
                 </div>
 
-                <h4 class="fw-bold text-dark">એક જ ક્લિકમાં આખા ડેટાનો બેકઅપ ડાઉનલોડ કરો</h4>
                 <p class="text-muted" style="max-width: 580px; margin: auto;">
                     આ વિકલ્પ દ્વારા Rough/Polish ખરીદી, Kapan, બારકોડ પેકેટ્સ, Jangad મેમો, બેંક એકાઉન્ટ્સ અને તમામ નાણાકીય લેણાં/દેવાંનો ડેટાબેઝ બેકઅપ તરત જ તમારા કમ્પ્યુટર પર ડાઉનલોડ થઈ જશે.
                 </p>
