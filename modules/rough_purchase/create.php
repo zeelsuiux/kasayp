@@ -489,6 +489,40 @@ require_once __DIR__ . '/../../includes/header.php';
                             <input type="hidden" name="ac_gst_amount" id="ac_gst_amount" value="0.00">
                         </div>
                     </div>
+
+                    <!-- Bank Account & Payment Settlement (GST nakhie tyare bank thi pay karvanu) -->
+                    <div class="p-3 bg-light rounded-3 border mt-3" id="purchase_bank_box">
+                        <div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-1">
+                            <label class="form-label small fw-bold text-primary mb-0 d-flex align-items-center gap-1.5">
+                                <?= svg_icon('building-columns') ?>
+                                <span>બેંક ખાતું & ચૂકવણી (Bank Account & Payment)</span>
+                            </label>
+                            <span id="bank_badge" class="badge bg-secondary-subtle text-secondary border">બેંક / રોકડ લેવડ-દેવડ (Optional)</span>
+                        </div>
+                        <div class="row g-2">
+                            <div class="col-md-7">
+                                <select name="bank_account_id" id="bank_account_id" class="form-select fw-semibold">
+                                    <option value="">-- બેંક ખાતું પસંદ કરો (Bank Account) --</option>
+                                    <?php foreach ($bankAccounts as $acc): ?>
+                                        <?php $accCurr = $acc['currency'] ?? 'INR'; ?>
+                                        <option value="<?= $acc['id'] ?>" data-currency="<?= $accCurr ?>" data-balance="<?= (float)$acc['current_balance'] ?>">
+                                            <?= e($acc['account_name']) ?> (<?= $accCurr ?> - Bal: <?= ($accCurr === 'USD' ? '$ ' . number_format((float)$acc['current_balance'], 2) : format_inr($acc['current_balance'])) ?>)
+                                        </option>
+                                    <?php endforeach; ?>
+                                </select>
+                            </div>
+                            <div class="col-md-5">
+                                <select name="party_payment_status" id="party_payment_status" class="form-select fw-semibold">
+                                    <option value="pending" selected>બાકી (Pending - Schedule)</option>
+                                    <option value="paid">ચૂકતે (Paid - તુરંત ચૂકવણી)</option>
+                                    <option value="partial">અંશતઃ (Partial)</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div class="form-text text-muted mt-1 small" id="bank_help_text">
+                            GST બિલ હોય ત્યારે બેંક દ્વારા જ ચૂકવણી થશે. ખાતું પસંદ કરવાથી તે બેંક ખાતાવહીમાં ઓટો-રેકોર્ડ થશે.
+                        </div>
+                    </div>
                 </div>
             </div>
         </div>

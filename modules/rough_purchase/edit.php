@@ -43,6 +43,7 @@ $brokers = get_parties_by_role('rough_purchase_broker', 'broker');
 $activeDestinations = get_active_destinations();
 $activeSafes = get_active_safes();
 $activeDabbas = get_active_dabbas();
+$bankAccounts = $pdo->query("SELECT id, account_name, account_type, current_balance, currency FROM bank_accounts WHERE status = 'active'")->fetchAll();
 $activeTags = get_active_tags();
 $activeProcessTags = get_active_process_tags();
 $activeRoughColorTags = get_all_color_tags_with_descriptions('rough', true);
@@ -97,6 +98,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
     $netPayment      = round($subTotal + $brokerageAmount + $gstAmount, 2);
     $acGstAmount     = round($acAmount + $gstAmount, 2); // maintain legacy column
 
+    $bankAccountId   = !empty($_POST['bank_account_id']) ? (int)$_POST['bank_account_id'] : null;
     $dueDays         = (int)($_POST['due_days'] ?? $purchase['due_days']);
     $dueDate         = date('Y-m-d', strtotime($purchaseDate . " +$dueDays days"));
     $description     = trim($_POST['product_description'] ?? '');
@@ -134,7 +136,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
                 price_per_carat_inr = ?, payment_amount = ?, brokerage_percent = ?,
                 brokerage_amount = ?, gst_percent = ?, ac_percent = ?, ac_amount = ?, gst_amount = ?, ac_gst_amount = ?, net_payment = ?, due_days = ?,
                 due_date = ?, product_description = ?, safe = ?, dabba = ?, destination = ?,
-                tag = ?, process_tag = ?, color_tag = ?, color_description = ?
+                tag = ?, process_tag = ?, color_tag = ?, color_description = ?, bank_account_id = ?
                 WHERE id = ?");
 
             $stmt->execute([
@@ -143,7 +145,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
                 $pricePerCarat, $paymentAmount, $brokeragePct,
                 $brokerageAmount, $gstPercent, $acPercent, $acAmount, $gstAmount, $acGstAmount, $netPayment, $dueDays,
                 $dueDate, $description, $safe, $dabba, $destination,
-                $tag, $processTag, $colorTag, $colorDescription, $id
+                $tag, $processTag, $colorTag, $colorDescription, $bankAccountId, $id
             ]);
 
             // Adjust party ledger balance if party is unchanged and payment pending
@@ -424,6 +426,35 @@ require_once __DIR__ . '/../../includes/header.php';
                             </div>
                             <input type="hidden" name="gst_amount" id="gst_amount" value="<?= (float)($purchase['gst_amount'] ?? 0.00) ?>">
                             <input type="hidden" name="ac_gst_amount" id="ac_gst_amount" value="<?= (float)($purchase['gst_amount'] ?? $purchase['ac_gst_amount']) ?>">
+                        </div>
+                    </div>
+
+                    <!-- Bank Account & Payment Settlement (GST nakhie tyare bank thi pay karvanu) -->
+                    <div class="p-3 bg-light rounded-3 border mt-3" id="purchase_bank_box">
+                        <div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-1">
+                            <label class="form-label small fw-bold text-primary mb-0 d-flex align-items-center gap-1.5">
+                                <?= svg_icon('building-columns') ?>
+                                <span>બેંક ખાતું & ચૂકવણી (Bank Account & Payment)</span>
+                            </label>
+                            <span id="bank_badge" class="badge <?= ((float)($purchase['gst_amount'] ?? 0) > 0 || (float)($purchase['gst_percent'] ?? 0) > 0) ? 'bg-success text-white border border-success' : 'bg-secondary-subtle text-secondary border' ?>">
+                                <?= ((float)($purchase['gst_amount'] ?? 0) > 0 || (float)($purchase['gst_percent'] ?? 0) > 0) ? '✓ GST સોદો: બેંકથી ચૂકવણી જરૂરી' : 'બેંક / રોકડ લેવડ-દેવડ (Optional)' ?>
+                            </span>
+                        </div>
+                        <div class="row g-2">
+                            <div class="col-md-12">
+                                <select name="bank_account_id" id="bank_account_id" class="form-select fw-semibold">
+                                    <option value="">-- બેંક ખાતું પસંદ કરો (Bank Account) --</option>
+                                    <?php foreach ($bankAccounts as $acc): ?>
+                                        <?php $accCurr = $acc['currency'] ?? 'INR'; ?>
+                                        <option value="<?= $acc['id'] ?>" data-currency="<?= $accCurr ?>" data-balance="<?= (float)$acc['current_balance'] ?>" <?= (!empty($purchase['bank_account_id']) && (int)$purchase['bank_account_id'] === (int)$acc['id']) ? 'selected' : '' ?>>
+                                            <?= e($acc['account_name']) ?> (<?= $accCurr ?> - Bal: <?= ($accCurr === 'USD' ? '$ ' . number_format((float)$acc['current_balance'], 2) : format_inr($acc['current_balance'])) ?>)
+                                        </option>
+                                    <?php endforeach; ?>
+                                </select>
+                            </div>
+                        </div>
+                        <div class="form-text text-muted mt-1 small" id="bank_help_text">
+                            GST બિલ હોય ત્યારે બેંક દ્વારા જ ચૂકવણી થશે. ખાતું પસંદ કરવાથી તે બેંક ખાતાવહીમાં ઓટો-રેકોર્ડ થશે.
                         </div>
                     </div>
 

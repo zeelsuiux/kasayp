@@ -27,6 +27,12 @@ $outsourcePayable = (float)$pdo->query("SELECT COALESCE(SUM(total_amount - paid_
 $totalPayableInr = $roughPayableInr + $polishPayableInr + $brokeragePayable + $outsourcePayable;
 $totalPayableUsd = $roughPayableUsd + $polishPayableUsd;
 
+// Bank Payables (GST વાળી ખરીદી જે બેંકથી ચૂકવવાની છે)
+$roughBankPayable = (float)$pdo->query("SELECT COALESCE(SUM(net_payment - paid_amount), 0) FROM rough_purchases WHERE party_payment_status != 'paid' AND status != 'merged' AND (gst_amount > 0 OR gst_percent > 0 OR bank_account_id IS NOT NULL)")->fetchColumn();
+$polishBankPayable = (float)$pdo->query("SELECT COALESCE(SUM(net_payment - paid_amount), 0) FROM polish_purchases WHERE payment_status != 'paid' AND (gst_amount > 0 OR gst_percent > 0 OR bank_account_id IS NOT NULL)")->fetchColumn();
+$totalBankPayableInr = $roughBankPayable + $polishBankPayable;
+$totalCashPayableInr = max(0.0, $totalPayableInr - $totalBankPayableInr);
+
 // 2. Receivables (વસૂલવાપાત્ર / લેવાના)
 $roughReceivableInr = (float)$pdo->query("SELECT COALESCE(SUM(net_amount - received_amount), 0) FROM rough_sales WHERE payment_status != 'paid' AND NOT ((payment_currency = 'USD' OR COALESCE(dollar_per_carat, 0) > 0) AND COALESCE(dollar_rate, 0) <= 0)")->fetchColumn();
 $roughReceivableUsd = (float)$pdo->query("SELECT COALESCE(SUM(ROUND(weight * dollar_per_carat, 2)), 0) FROM rough_sales WHERE payment_status != 'paid' AND ((payment_currency = 'USD' OR COALESCE(dollar_per_carat, 0) > 0) AND COALESCE(dollar_rate, 0) <= 0)")->fetchColumn();
@@ -36,6 +42,12 @@ $polishReceivableUsd = (float)$pdo->query("SELECT COALESCE(SUM(ROUND(weight * do
 
 $totalReceivableInr = $roughReceivableInr + $polishReceivableInr;
 $totalReceivableUsd = $roughReceivableUsd + $polishReceivableUsd;
+
+// Bank Receivables (GST વાળા વેચાણ જે બેંકમાં આવવાના છે)
+$roughBankReceivable = (float)$pdo->query("SELECT COALESCE(SUM(net_amount - received_amount), 0) FROM rough_sales WHERE payment_status != 'paid' AND (gst_amount > 0 OR gst_percent > 0 OR bank_account_id IS NOT NULL)")->fetchColumn();
+$polishBankReceivable = (float)$pdo->query("SELECT COALESCE(SUM(net_amount - received_amount), 0) FROM polish_sales WHERE payment_status != 'paid' AND (gst_amount > 0 OR gst_percent > 0 OR bank_account_id IS NOT NULL)")->fetchColumn();
+$totalBankReceivableInr = $roughBankReceivable + $polishBankReceivable;
+$totalCashReceivableInr = max(0.0, $totalReceivableInr - $totalBankReceivableInr);
 
 // 3. Bank & Cash Accounts
 $accounts = $pdo->query("SELECT * FROM bank_accounts WHERE status = 'active' ORDER BY account_type ASC, id ASC")->fetchAll();
@@ -65,9 +77,9 @@ $dueReceivableCount = (int)$pdo->query("SELECT (SELECT COUNT(*) FROM rough_sales
     '
 ) ?>
 
-<!-- 4 Donezo Master Finance Metrics -->
+<!-- Master Finance Metrics with Dedicated Bank Payables & Bank Receivables Cards -->
 <div class="row g-2.5 mb-3">
-    <div class="col-12 col-sm-6 col-xl-3">
+    <div class="col-12 col-sm-6 col-xl-2">
         <?= render_stat_card(
             'કુલ ચૂકવવાના (Payables)', 
             format_inr($totalPayableInr), 
@@ -79,7 +91,19 @@ $dueReceivableCount = (int)$pdo->query("SELECT (SELECT COUNT(*) FROM rough_sales
             'arrow-trend-down'
         ) ?>
     </div>
-    <div class="col-12 col-sm-6 col-xl-3">
+    <div class="col-12 col-sm-6 col-xl-2">
+        <?= render_stat_card(
+            '🏦 બેંકથી ચૂકવવાના', 
+            format_inr($totalBankPayableInr), 
+            'GST વાળી ખરીદી', 
+            'બેંક ખાતામાંથી ચુકવણી', 
+            'white', 
+            BASE_URL . '/modules/finance/schedule.php?channel=bank', 
+            'pill-emerald', 
+            'building-columns'
+        ) ?>
+    </div>
+    <div class="col-12 col-sm-6 col-xl-2">
         <?= render_stat_card(
             'કુલ લેવાના (વસૂલવાપાત્ર)', 
             format_inr($totalReceivableInr), 
@@ -91,11 +115,23 @@ $dueReceivableCount = (int)$pdo->query("SELECT (SELECT COUNT(*) FROM rough_sales
             'arrow-trend-up'
         ) ?>
     </div>
-    <div class="col-12 col-sm-6 col-xl-3">
-        <?= render_stat_card('કંપની કુલ બેલેન્સ (Liquidity)', format_inr($totalBankCash), count($accounts) . ' ખાતાઓ', 'સુરત & મુંબઈ', 'hero', BASE_URL . '/modules/finance/accounts.php', '', 'vault') ?>
+    <div class="col-12 col-sm-6 col-xl-2">
+        <?= render_stat_card(
+            '🏦 બેંકમાં આવવાના', 
+            format_inr($totalBankReceivableInr), 
+            'GST વાળા વેચાણ', 
+            'બેંક ખાતામાં જમા આવક', 
+            'white', 
+            BASE_URL . '/modules/finance/receivables.php?channel=bank', 
+            'pill-emerald', 
+            'building-columns'
+        ) ?>
     </div>
-    <div class="col-12 col-sm-6 col-xl-3">
-        <?= render_stat_card('ચોખ્ખી નાણાકીય સ્થિતિ (Net)', format_inr($netPosition), 'નેટ વેલ્યુ', 'કેશ + લેણાં - દેવાં', 'white', null, $netPosition >= 0 ? 'pill-mint' : 'pill-coral', 'scale-balanced') ?>
+    <div class="col-12 col-sm-6 col-xl-2">
+        <?= render_stat_card('કંપની બેલેન્સ (Liquidity)', format_inr($totalBankCash), count($accounts) . ' ખાતાઓ', 'સુરત & મુંબઈ', 'hero', BASE_URL . '/modules/finance/accounts.php', '', 'vault') ?>
+    </div>
+    <div class="col-12 col-sm-6 col-xl-2">
+        <?= render_stat_card('ચોખ્ખી સ્થિતિ (Net)', format_inr($netPosition), 'નેટ વેલ્યુ', 'કેશ + લેણાં - દેવાં', 'white', null, $netPosition >= 0 ? 'pill-mint' : 'pill-coral', 'scale-balanced') ?>
     </div>
 </div>
 
@@ -142,6 +178,14 @@ $dueReceivableCount = (int)$pdo->query("SELECT (SELECT COUNT(*) FROM rough_sales
                             <tr>
                                 <td><?= svg_icon('industry', 'text-secondary me-2') ?>જોબવર્ક / આઉટસોર્સ બાકી:</td>
                                 <td class="text-end fw-bold text-danger font-mono"><?= format_inr($outsourcePayable) ?></td>
+                            </tr>
+                            <tr class="table-info border-top">
+                                <td><strong class="text-primary"><?= svg_icon('building-columns', 'text-primary me-2') ?>🏦 બેંકથી ચૂકવવાના (GST બિલો):</strong></td>
+                                <td class="text-end font-mono"><strong class="text-primary fs-6"><?= format_inr($totalBankPayableInr) ?></strong></td>
+                            </tr>
+                            <tr>
+                                <td class="text-muted"><?= svg_icon('money-bill', 'text-muted me-2') ?>💵 રોકડ / અન્ય ચૂકવવાના:</td>
+                                <td class="text-end font-mono text-muted"><?= format_inr($totalCashPayableInr) ?></td>
                             </tr>
                             <tr class="table-light">
                                 <td class="fw-bold">કુલ ચૂકવવાપાત્ર રકમ:</td>
@@ -197,6 +241,14 @@ $dueReceivableCount = (int)$pdo->query("SELECT (SELECT COUNT(*) FROM rough_sales
                                         <div class="small text-success fw-semibold"><span class="stand-dollar-dot"></span> $<?= number_format($polishReceivableUsd, 2) ?> USD</div>
                                     <?php endif; ?>
                                 </td>
+                            </tr>
+                            <tr class="table-info border-top">
+                                <td><strong class="text-primary"><?= svg_icon('building-columns', 'text-primary me-2') ?>🏦 બેંકમાં આવવાના (GST બિલો):</strong></td>
+                                <td class="text-end font-mono"><strong class="text-primary fs-6"><?= format_inr($totalBankReceivableInr) ?></strong></td>
+                            </tr>
+                            <tr>
+                                <td class="text-muted"><?= svg_icon('money-bill', 'text-muted me-2') ?>💵 રોકડ / અન્ય ઉઘરાણી:</td>
+                                <td class="text-end font-mono text-muted"><?= format_inr($totalCashReceivableInr) ?></td>
                             </tr>
                             <tr class="table-light">
                                 <td class="fw-bold">કુલ વસૂલવાપાત્ર રકમ:</td>

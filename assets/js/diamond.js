@@ -518,6 +518,25 @@ document.addEventListener('DOMContentLoaded', function () {
             dispPerCt.innerText = fmtINR(eff) + ' / ct' + modeSuffix;
         }
 
+        // Bank Account Badge & Help text update for Purchase when GST is entered
+        const bankBadge = document.getElementById('bank_badge');
+        const bankHelp = document.getElementById('bank_help_text');
+        if (bankBadge) {
+            if (gstPct > 0 || gst > 0) {
+                bankBadge.className = 'badge bg-success text-white border border-success';
+                bankBadge.innerText = '✓ GST સોદો: બેંકથી ચૂકવણી જરૂરી';
+                if (bankHelp) {
+                    bankHelp.innerHTML = '<span class="text-success fw-bold">✓ આ ખરીદીમાં GST લાગુ થયેલ હોવાથી પેમેન્ટ બેંક ખાતા મારફત ચૂકવવામાં આવશે.</span>';
+                }
+            } else {
+                bankBadge.className = 'badge bg-secondary-subtle text-secondary border';
+                bankBadge.innerText = 'બેંક / રોકડ લેવડ-દેવડ (Optional)';
+                if (bankHelp) {
+                    bankHelp.innerText = 'બેંક મારફત ચૂકવણી નોંધવા ખાતું પસંદ કરવું.';
+                }
+            }
+        }
+
         // If status is paid, auto-fill paid/received amount
         const pStatusEl = document.querySelector('[name="payment_status"], [name="party_payment_status"]');
         const pPaidInput = document.querySelector('[name="paid_amount"], [name="received_amount"]');

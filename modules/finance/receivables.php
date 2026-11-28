@@ -149,24 +149,30 @@ $currFilter = trim($_GET['curr'] ?? 'all');
 if (!in_array($currFilter, ['all', 'inr', 'usd'], true)) {
     $currFilter = 'all';
 }
+$channelFilter = trim($_GET['channel'] ?? 'all');
+if (!in_array($channelFilter, ['all', 'bank', 'cash'], true)) {
+    $channelFilter = 'all';
+}
 
 $query = "
     SELECT 'rough_sale' as bill_type, 'Rough Sale' as category, id, invoice_no as doc_no, sale_date as bill_date,
             party_id, net_amount as total_amt, received_amount as paid_amount, (net_amount - received_amount) as balance,
             due_days, due_date, payment_status as status, received_date as chukvya_date, 'receivable' as direction,
             payment_currency, dollar_per_carat, dollar_rate, weight,
-            ROUND(COALESCE(weight, 0) * COALESCE(dollar_per_carat, 0), 2) as dollar_total
+            ROUND(COALESCE(weight, 0) * COALESCE(dollar_per_carat, 0), 2) as dollar_total,
+            COALESCE(gst_amount, 0) as gst_amount, COALESCE(gst_percent, 0) as gst_percent, bank_account_id
      FROM rough_sales
     UNION ALL
     SELECT 'polish_sale' as bill_type, 'Polish Sale' as category, id, invoice_no as doc_no, sale_date as bill_date,
             party_id, net_amount as total_amt, received_amount as paid_amount, (net_amount - received_amount) as balance,
             due_days, due_date, payment_status as status, received_date as chukvya_date, 'receivable' as direction,
             payment_currency, dollar_per_carat, dollar_rate, weight,
-            ROUND(COALESCE(weight, 0) * COALESCE(dollar_per_carat, 0), 2) as dollar_total
+            ROUND(COALESCE(weight, 0) * COALESCE(dollar_per_carat, 0), 2) as dollar_total,
+            COALESCE(gst_amount, 0) as gst_amount, COALESCE(gst_percent, 0) as gst_percent, bank_account_id
      FROM polish_sales
 ";
 
-// 1. Calculate Summary Totals for Receivables Only (INR લેણું & Dollar લેણું)
+// 1. Calculate Summary Totals for Receivables Only (INR લેણું, બેંકમાં આવવાના, રોકડ & Dollar લેણું)
 $summaryWhere = " WHERE 1=1";
 if ($filter === 'pending') {
     $summaryWhere .= " AND s.status != 'paid'";
@@ -182,18 +188,31 @@ $summaryBills = $pdo->query("SELECT s.* FROM ($query) s $summaryWhere")->fetchAl
 
 $totReceivableInr = 0.00;
 $totReceivableUsd = 0.00;
+$totBankReceivableInr = 0.00;
+$totCashReceivableInr = 0.00;
+$bankBillCount = 0;
+$cashBillCount = 0;
 $standDollarReceivableCount = 0;
 $overdueCount = 0;
 
 foreach ($summaryBills as $b) {
     $isStand = is_stand_dollar($b);
     $dollarTotal = (float)($b['dollar_total'] ?? 0);
+    $isBank = ((float)($b['gst_amount'] ?? 0) > 0 || (float)($b['gst_percent'] ?? 0) > 0 || !empty($b['bank_account_id']));
 
     if ($isStand) {
         $totReceivableUsd += $dollarTotal;
         $standDollarReceivableCount++;
     } else {
-        $totReceivableInr += (float)$b['balance'];
+        $bal = (float)$b['balance'];
+        $totReceivableInr += $bal;
+        if ($isBank) {
+            $totBankReceivableInr += $bal;
+            $bankBillCount++;
+        } else {
+            $totCashReceivableInr += $bal;
+            $cashBillCount++;
+        }
     }
 
     if ($b['status'] !== 'paid' && !empty($b['due_date']) && strtotime($b['due_date']) < strtotime('today')) {
@@ -219,6 +238,12 @@ if ($currFilter === 'inr') {
     $where .= " AND ((s.payment_currency = 'USD' OR COALESCE(s.dollar_per_carat, 0) > 0) AND COALESCE(s.dollar_rate, 0) <= 0)";
 }
 
+if ($channelFilter === 'bank') {
+    $where .= " AND (COALESCE(s.gst_amount, 0) > 0 OR COALESCE(s.gst_percent, 0) > 0 OR s.bank_account_id IS NOT NULL)";
+} elseif ($channelFilter === 'cash') {
+    $where .= " AND NOT (COALESCE(s.gst_amount, 0) > 0 OR COALESCE(s.gst_percent, 0) > 0 OR s.bank_account_id IS NOT NULL)";
+}
+
 $finalSql = "SELECT s.*, p.party_name, p.phone, p.city 
              FROM ($query) s
              JOIN parties p ON s.party_id = p.id
@@ -241,7 +266,7 @@ $bankCount = (int)$pdo->query("SELECT COUNT(*) FROM bank_accounts WHERE status =
 <!-- Standardized Enterprise Page Header -->
 <?= render_page_header(
     'વસૂલાત મુદત Schedule (Receivables Schedule)',
-    'ગ્રાહકો પાસેથી વસૂલ કરવાપાત્ર રકમ અને Stand Dollar લેણાંનો સચોટ હિસાબ',
+    'ગ્રાહકો પાસેથી બેંક મારફત (GST) અને રોકડ વસૂલ કરવાપાત્ર રકમનો સચોટ હિસાબ',
     'hand-holding-dollar',
     '
     <a href="' . BASE_URL . '/modules/reports/export.php?type=payment_schedule&direction=receivable' . (!empty($_SERVER['QUERY_STRING']) ? '&' . htmlspecialchars($_SERVER['QUERY_STRING']) : '') . '" class="btn btn-outline-success px-3 shadow-sm fw-semibold">
@@ -253,46 +278,110 @@ $bankCount = (int)$pdo->query("SELECT COUNT(*) FROM bank_accounts WHERE status =
     '
 ) ?>
 
-<!-- Donezo Metric Stat Cards: ONLY INR લેણું & Dollar લેણું -->
+<!-- Metric Stat Cards: બેંકમાં આવવાના, રોકડ ઉઘરાણી & Stand Dollar -->
 <div class="row g-2.5 mb-3">
-    <div class="col-12 col-md-6">
+    <div class="col-12 col-sm-6 col-xl-3">
         <?= render_stat_card(
-            'વસૂલવાપાત્ર લેણું (INR ₹)', 
+            'કુલ વસૂલવાપાત્ર લેણું (INR ₹)', 
             format_inr($totReceivableInr), 
-            'INR વેચાણ', 
+            'કુલ વેચાણ રકમ', 
             'ગ્રાહક પાસેથી રૂપિયા કલેક્શન', 
-            $currFilter !== 'usd' ? 'green' : 'white', 
-            '?filter=' . urlencode($filter) . '&curr=inr', 
+            ($channelFilter === 'all' && $currFilter !== 'usd') ? 'green' : 'white', 
+            '?filter=' . urlencode($filter) . '&curr=inr&channel=all', 
             'pill-mint', 
             'hand-holding-dollar'
         ) ?>
     </div>
-    <div class="col-12 col-md-6">
+    <div class="col-12 col-sm-6 col-xl-3">
+        <?= render_stat_card(
+            '🏦 બેંકમાં આવવાના (Bank Receivables)', 
+            format_inr($totBankReceivableInr), 
+            $bankBillCount . ' GST બિલો', 
+            'GST વાળા વેચાણ (બેંક આવક)', 
+            $channelFilter === 'bank' ? 'emerald' : 'white', 
+            '?filter=' . urlencode($filter) . '&curr=inr&channel=bank', 
+            'pill-emerald', 
+            'building-columns'
+        ) ?>
+    </div>
+    <div class="col-12 col-sm-6 col-xl-3">
+        <?= render_stat_card(
+            '💵 રોકડ / અન્ય ઉઘરાણી', 
+            format_inr($totCashReceivableInr), 
+            $cashBillCount . ' સામાન્ય બિલો', 
+            'કેશ / આંગડિયા કલેક્શન', 
+            $channelFilter === 'cash' ? 'slate' : 'white', 
+            '?filter=' . urlencode($filter) . '&curr=inr&channel=cash', 
+            'pill-slate', 
+            'money-bill'
+        ) ?>
+    </div>
+    <div class="col-12 col-sm-6 col-xl-3">
         <?= render_stat_card(
             'Stand Dollar લેણું ($ USD)', 
             '$' . number_format($totReceivableUsd, 2), 
             $standDollarReceivableCount . ' લૉટ્સ દર બાકી', 
             'ડોલર વેચાણ કલેક્શન (દર બાકી)', 
             $currFilter === 'usd' ? 'blue' : 'white', 
-            '?filter=' . urlencode($filter) . '&curr=usd', 
+            '?filter=' . urlencode($filter) . '&curr=usd&channel=all', 
             'pill-purple', 
             'coins'
         ) ?>
     </div>
 </div>
 
-<!-- Filter Tabs: Status & Currency Separator -->
+<!-- Filter Tabs: Status, Currency & Payment Channel (બેંક vs કેશ) -->
 <div class="erp-filter-card mb-3">
     <div class="d-flex flex-wrap gap-2 align-items-center justify-content-between">
         <div class="d-flex flex-wrap gap-1 align-items-center">
             <span class="small fw-bold text-muted me-1"><?= svg_icon('filter', 'me-1') ?>મુદત:</span>
-            <a href="?filter=pending&curr=<?= urlencode($currFilter) ?>" class="btn btn-sm <?= $filter === 'pending' ? 'btn-primary' : 'btn-outline-secondary' ?>">
+            <a href="?filter=pending&curr=<?= urlencode($currFilter) ?>&channel=<?= urlencode($channelFilter) ?>" class="btn btn-sm <?= $filter === 'pending' ? 'btn-primary' : 'btn-outline-secondary' ?>">
                 <?= svg_icon('hourglass-start', 'me-1') ?>Pending Bills
             </a>
-            <a href="?filter=overdue&curr=<?= urlencode($currFilter) ?>" class="btn btn-sm <?= $filter === 'overdue' ? 'btn-danger' : 'btn-outline-danger' ?>">
+            <a href="?filter=overdue&curr=<?= urlencode($currFilter) ?>&channel=<?= urlencode($channelFilter) ?>" class="btn btn-sm <?= $filter === 'overdue' ? 'btn-danger' : 'btn-outline-danger' ?>">
                 <?= svg_icon('triangle-exclamation', 'me-1') ?>ઓવરડ્યુ (Overdue)
             </a>
-            <a href="?filter=due7&curr=<?= urlencode($currFilter) ?>" class="btn btn-sm <?= $filter === 'due7' ? 'btn-warning text-dark' : 'btn-outline-warning text-dark' ?>">
+            <a href="?filter=due7&curr=<?= urlencode($currFilter) ?>&channel=<?= urlencode($channelFilter) ?>" class="btn btn-sm <?= $filter === 'due7' ? 'btn-warning text-dark' : 'btn-outline-warning text-dark' ?>">
+                <?= svg_icon('clock', 'me-1') ?>૭ દિવસમાં Due
+            </a>
+            <a href="?filter=paid&curr=<?= urlencode($currFilter) ?>&channel=<?= urlencode($channelFilter) ?>" class="btn btn-sm <?= $filter === 'paid' ? 'btn-success text-white' : 'btn-outline-success' ?>">
+                <?= svg_icon('check', 'me-1') ?>ચૂકવેલ (Paid)
+            </a>
+            <a href="?filter=all&curr=<?= urlencode($currFilter) ?>&channel=<?= urlencode($channelFilter) ?>" class="btn btn-sm <?= $filter === 'all' ? 'btn-dark' : 'btn-outline-secondary' ?>">
+                બધા (All Status)
+            </a>
+        </div>
+
+        <div class="d-flex flex-wrap gap-2 align-items-center mt-2 mt-md-0">
+            <!-- Payment Channel Filter: બેંક vs રોકડ -->
+            <div class="d-flex flex-wrap gap-1 align-items-center border-start ps-md-2">
+                <span class="small fw-bold text-muted me-1"><?= svg_icon('building-columns', 'me-1 text-success') ?>માધ્યમ:</span>
+                <a href="?filter=<?= urlencode($filter) ?>&curr=<?= urlencode($currFilter) ?>&channel=all" class="btn btn-sm <?= $channelFilter === 'all' ? 'btn-dark' : 'btn-outline-secondary' ?>">
+                    બધા
+                </a>
+                <a href="?filter=<?= urlencode($filter) ?>&curr=<?= urlencode($currFilter) ?>&channel=bank" class="btn btn-sm <?= $channelFilter === 'bank' ? 'btn-success text-white' : 'btn-outline-success' ?>" title="GST બિલો જે બેંક દ્વારા જમા આવવાના છે">
+                    <?= svg_icon('building-columns', 'me-1') ?>🏦 માત્ર બેંક આવક (GST)
+                </a>
+                <a href="?filter=<?= urlencode($filter) ?>&curr=<?= urlencode($currFilter) ?>&channel=cash" class="btn btn-sm <?= $channelFilter === 'cash' ? 'btn-secondary text-white' : 'btn-outline-secondary' ?>" title="નોન-GST / રોકડ બિલો">
+                    <?= svg_icon('money-bill', 'me-1') ?>💵 માત્ર રોકડ/અન્ય
+                </a>
+            </div>
+
+            <div class="d-flex flex-wrap gap-1 align-items-center border-start ps-md-2">
+                <span class="small fw-bold text-muted me-1"><?= svg_icon('coins', 'me-1 text-primary') ?>કરન્સી:</span>
+                <a href="?filter=<?= urlencode($filter) ?>&curr=all&channel=<?= urlencode($channelFilter) ?>" class="btn btn-sm <?= $currFilter === 'all' ? 'btn-dark' : 'btn-outline-secondary' ?>">
+                    બંને
+                </a>
+                <a href="?filter=<?= urlencode($filter) ?>&curr=inr&channel=<?= urlencode($channelFilter) ?>" class="btn btn-sm <?= $currFilter === 'inr' ? 'btn-primary' : 'btn-outline-primary' ?>">
+                    🇮🇳 Rupee (₹)
+                </a>
+                <a href="?filter=<?= urlencode($filter) ?>&curr=usd&channel=<?= urlencode($channelFilter) ?>" class="btn btn-sm <?= $currFilter === 'usd' ? 'btn-danger text-white' : 'btn-outline-danger' ?>">
+                    <span class="stand-dollar-dot"></span> Stand Dollar ($)
+                </a>
+            </div>
+        </div>
+    </div>
+</div>
                 <?= svg_icon('clock', 'me-1') ?>૭ દિવસમાં Due
             </a>
             <a href="?filter=paid&curr=<?= urlencode($currFilter) ?>" class="btn btn-sm <?= $filter === 'paid' ? 'btn-success text-white' : 'btn-outline-success' ?>">
@@ -355,6 +444,13 @@ $bankCount = (int)$pdo->query("SELECT COUNT(*) FROM bank_accounts WHERE status =
                                 <td class="font-mono text-nowrap">
                                     <?= render_stand_dollar_indicator($b) ?>
                                     <strong><?= e($b['doc_no']) ?></strong>
+                                    <?php 
+                                    $isBankBillRow = ((float)($b['gst_amount'] ?? 0) > 0 || (float)($b['gst_percent'] ?? 0) > 0 || !empty($b['bank_account_id']));
+                                    if ($isBankBillRow): ?>
+                                        <div class="mt-0.5"><span class="badge bg-success-subtle text-success border border-success-subtle font-sans" style="font-size: 0.70rem;"><?= svg_icon('building-columns', '', 10) ?> 🏦 બેંક આવક (GST)</span></div>
+                                    <?php else: ?>
+                                        <div class="mt-0.5"><span class="badge bg-light text-muted border font-sans" style="font-size: 0.70rem;"><?= svg_icon('money-bill', '', 10) ?> 💵 રોકડ/સામાન્ય</span></div>
+                                    <?php endif; ?>
                                 </td>
                                 <td>
                                     <a href="<?= BASE_URL ?>/modules/parties/view.php?id=<?= $b['party_id'] ?>&tab=sales" class="fw-semibold text-primary text-decoration-none" title="પાર્ટી લેજર જુઓ">
@@ -458,6 +554,17 @@ $bankCount = (int)$pdo->query("SELECT COUNT(*) FROM bank_accounts WHERE status =
                                                             <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
                                                         </div>
                                                         <div class="modal-body">
+                                                            <?php 
+                                                            $isBankBillModal = ((float)($b['gst_amount'] ?? 0) > 0 || (float)($b['gst_percent'] ?? 0) > 0 || !empty($b['bank_account_id']));
+                                                            if ($isBankBillModal): ?>
+                                                                <div class="alert alert-success py-2 px-2.5 mb-2.5 small d-flex align-items-center gap-2 rounded-2">
+                                                                    <?= svg_icon('building-columns', 'text-success flex-shrink-0', 16) ?>
+                                                                    <div>
+                                                                        <strong>✓ GST સોદો (બેંક આવક):</strong> આ વેચાણમાં GST હોવાથી રકમ નીચે દર્શાવેલ બેંક ખાતામાં જ જમા લેવાની રહેશે.
+                                                                    </div>
+                                                                </div>
+                                                            <?php endif; ?>
+
                                                             <div class="p-2.5 bg-light rounded-3 mb-3 border">
                                                                 <div class="d-flex justify-content-between align-items-center mb-1">
                                                                     <span>ગ્રાહક / પાર્ટી: <strong><?= e($b['party_name']) ?></strong></span>
