@@ -772,53 +772,6 @@ foreach ($jwReportKapans as &$kRep) {
 unset($kRep);
 ?>
 
-<!-- Outsource / Job Work Stage Navigation Segmented Pills -->
-<?php
-$stageNavList = [
-    ''          => ['label' => 'બધા સ્ટેજ (All)', 'icon' => 'boxes-stacked'],
-    'lot'       => ['label' => '1. Loting', 'icon' => 'box-open'],
-    'galaxy'    => ['label' => '2. Galaxy', 'icon' => 'atom'],
-    'qc_galaxy' => ['label' => '3. QC Galaxy', 'icon' => 'circle-check'],
-    'ls'        => ['label' => '4. LS', 'icon' => 'bolt'],
-    'sarin'     => ['label' => '5. Sarin', 'icon' => 'diamond'],
-    'factory'   => ['label' => '6. Factory', 'icon' => 'industry'],
-    'polished'  => ['label' => '7. Polished', 'icon' => 'gem']
-];
-$normActiveStage = normalize_process_stage($filterStage);
-?>
-<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
-    <ul class="nav nav-pills gap-1 p-1 bg-white rounded-pill border shadow-2xs" style="width: fit-content; overflow-x: auto; max-width: 100%;">
-        <?php foreach ($stageNavList as $stKey => $stInfo): 
-            $isPillActive = ($stKey === '' && $filterStage === '') || ($stKey !== '' && $normActiveStage === $stKey);
-            $pillUrl = BASE_URL . '/modules/process/jobwork_stock.php';
-            $pParams = [];
-            if ($stKey !== '') $pParams['stage'] = $stKey;
-            if ($filterKapan > 0) $pParams['kapan_id'] = $filterKapan;
-            if ($filterParty > 0) $pParams['party_id'] = $filterParty;
-            if (!empty($isOutsourceView)) $pParams['view'] = 'outsource';
-            if ($searchQuery !== '') $pParams['q'] = $searchQuery;
-            if (!empty($pParams)) $pillUrl .= '?' . http_build_query($pParams);
-        ?>
-            <li class="nav-item">
-                <a class="nav-link rounded-pill px-3 py-1.5 fw-bold <?= $isPillActive ? 'active shadow-sm' : 'text-dark' ?>" href="<?= e($pillUrl) ?>">
-                    <?= svg_icon($stInfo['icon'], 'me-1', 13) ?><?= e($stInfo['label']) ?>
-                    <?php if ($stKey !== '' && isset($stageStats[$stKey])): ?>
-                        <span class="badge rounded-pill <?= $isPillActive ? 'bg-white text-primary' : 'bg-light text-dark' ?> font-mono ms-1" style="font-size: 0.70rem;"><?= (int)$stageStats[$stKey]['pcs'] ?></span>
-                    <?php endif; ?>
-                </a>
-            </li>
-        <?php endforeach; ?>
-    </ul>
-    
-    <div class="text-muted small">
-        <?php if ($normActiveStage !== '' && isset($stageNavList[$normActiveStage])): ?>
-            સ્ટેજ ફિલ્ટર: <strong class="text-primary font-mono"><?= e($stageNavList[$normActiveStage]['label']) ?></strong>
-        <?php else: ?>
-            કુલ: <strong><?= count($diamondRecords) ?></strong> પેકેટ્સ
-        <?php endif; ?>
-    </div>
-</div>
-
 <div class="finora-card mb-4">
     <div class="finora-card-header d-flex flex-wrap justify-content-between align-items-center gap-2.5 py-2.5">
         <div class="d-flex align-items-center gap-2 flex-wrap">
@@ -942,7 +895,7 @@ $normActiveStage = normalize_process_stage($filterStage);
                     $repCounter++;
                     $collapseId = 'jw_rep_kapan_' . $kId;
                     $avgWt = $kData['total_pcs'] > 0 ? ($kData['total_weight'] / $kData['total_pcs']) : 0;
-                    $isExpanded = ($repCounter === 1 || !empty($searchQuery));
+                    $isExpanded = false; // Always closed by default
 
                     // Determine stage context for this card (exact stage if filtered, or if all packets match)
                     $cardStage = normalize_process_stage($filterStage);
@@ -1857,13 +1810,12 @@ $normActiveStage = normalize_process_stage($filterStage);
         </form>
 
         <!-- Floating Action Save Bar (Bottom Right Abstract) -->
-        <div class="jobwork-floating-save-container position-fixed end-0 bottom-0 p-3 p-md-4" style="z-index: 1060; pointer-events: none;">
+        <div id="jobworkFloatingSaveContainer" class="jobwork-floating-save-container position-fixed end-0 bottom-0 p-3 p-md-4" style="z-index: 1060; pointer-events: none; display: none;">
             <div class="shadow-lg rounded-pill p-1.5 bg-white border border-2 border-primary-subtle d-inline-flex align-items-center gap-2" style="pointer-events: auto;">
-                <button type="submit" form="jobWorkOriginalWeightForm" class="btn btn-primary rounded-pill px-4 py-2 fw-bold d-inline-flex align-items-center gap-2 shadow-sm">
+                <button type="submit" form="jobWorkOriginalWeightForm" class="btn btn-primary rounded-pill px-4 py-2 fw-bold d-inline-flex align-items-center gap-2 shadow-sm" title="બધા ફેરફારો સાચવો (Ctrl + S)">
                     <?= svg_icon('floppy-disk', '', 17) ?>
                     <span style="font-size: 0.95rem;">બધા ફેરફારો સાચવો (Save All)</span>
                 </button>
-                <span class="badge bg-light text-muted border rounded-pill px-2.5 py-1.5 me-2 d-none d-md-inline-block font-mono small" title="Keyboard Shortcut: Ctrl + S">Ctrl + S</span>
             </div>
         </div>
     </div>
@@ -2019,12 +1971,13 @@ window.addJobWorkSplitPart = function(parentId, parentNo) {
                 '<span class="finora-pill finora-pill-slate">Split</span>' +
             '</td>' +
             '<td class="text-end pe-4">' +
-                '<button type="button" class="btn btn-sm btn-outline-danger rounded-pill px-2" onclick="this.closest(\'tr\').remove()">×</button>' +
+                '<button type="button" class="btn btn-sm btn-outline-danger rounded-pill px-2" onclick="this.closest(\'tr\').remove(); if(window.checkJobWorkFormDirty) window.checkJobWorkFormDirty();">×</button>' +
             '</td>';
     }
 
     insertAfter.insertAdjacentElement('afterend', row);
     row.querySelector('.jobwork-split-weight')?.focus();
+    if (window.checkJobWorkFormDirty) window.checkJobWorkFormDirty();
 };
 
 window.syncPacketTableReturnDate = function(input, packetId) {
@@ -2085,6 +2038,7 @@ window.applyBulkJobWorkReturnDate = function(kapanId, fillBlankOnly) {
         }
     });
     bulkInput.classList.remove('border-danger');
+    if (window.checkJobWorkFormDirty) window.checkJobWorkFormDirty();
 };
 
 window.applyBulkJobWorkWeight = function(kapanId, fillBlankOnly) {
@@ -2107,11 +2061,55 @@ window.applyBulkJobWorkWeight = function(kapanId, fillBlankOnly) {
         }
     });
     bulkInput.classList.remove('border-danger');
+    if (window.checkJobWorkFormDirty) window.checkJobWorkFormDirty();
 };
 
 document.addEventListener('DOMContentLoaded', function() {
     const weightForm = document.getElementById('jobWorkOriginalWeightForm');
-    if (!weightForm) return;
+    const saveContainer = document.getElementById('jobworkFloatingSaveContainer');
+    if (!weightForm || !saveContainer) return;
+
+    // Track initial values of all inputs and selects
+    const initialValues = new Map();
+    function recordInitialValues() {
+        weightForm.querySelectorAll('input:not([type="hidden"]):not([type="checkbox"]):not([type="button"]):not([type="submit"]), select').forEach(function(el) {
+            if (!initialValues.has(el)) {
+                initialValues.set(el, el.value);
+            }
+        });
+    }
+    recordInitialValues();
+
+    function checkDirty() {
+        let isDirty = false;
+
+        // Any dynamic split parts added
+        if (document.querySelectorAll('.jobwork-dynamic-split-row').length > 0) {
+            isDirty = true;
+        } else {
+            for (const [el, initVal] of initialValues.entries()) {
+                if (el.isConnected && el.value !== initVal) {
+                    isDirty = true;
+                    break;
+                }
+            }
+        }
+
+        if (isDirty) {
+            saveContainer.style.display = 'block';
+        } else {
+            saveContainer.style.display = 'none';
+        }
+    }
+
+    window.checkJobWorkFormDirty = checkDirty;
+
+    weightForm.addEventListener('input', checkDirty);
+    weightForm.addEventListener('change', checkDirty);
+
+    weightForm.addEventListener('submit', function() {
+        saveContainer.style.display = 'none';
+    });
 
     // Ctrl + S (or Cmd + S) shortcut to save all changes
     document.addEventListener('keydown', function(e) {

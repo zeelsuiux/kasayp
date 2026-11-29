@@ -654,6 +654,9 @@ function apply_packet_stage_transition(
 
     $availWeight = get_diamond_current_available_weight($packetId);
     record_diamond_stage_return($packetId, $oldStage, $availWeight, 'loss', 0.0, 0.0, 0.0, 'Surat Stock', "Stage updated from {$oldStage}", $returnDate);
+    // Ensure packet stage assignment keeps the updated stage and location
+    $pdo->prepare("UPDATE packets SET current_stage = ?, current_location = ?, status = ? WHERE id = ?")
+        ->execute([$destStage, $newLocation, $packetStatus, $packetId]);
     record_diamond_stage_assignment(
         $packetId,
         $destStage,

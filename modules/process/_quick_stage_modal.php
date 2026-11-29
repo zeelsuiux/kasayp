@@ -810,13 +810,25 @@ function selectQuickModalStageByCur(curStage, forceExplicitStage) {
         targetSelect.value = 'polish_return';
         return;
     }
+    if (cleanCur === 'sarin' || cleanCur === 'sarine' || cleanCur === 'sarin_final') {
+        // When transferring from Sarin, the next stage is Factory!
+        for (let i = 0; i < targetSelect.options.length; i++) {
+            const val = targetSelect.options[i].value.toLowerCase();
+            if (val === 'factory' || val === 'polishing' || val === 'mfg' || val === 'blocking') {
+                targetSelect.selectedIndex = i;
+                return;
+            }
+        }
+    }
     const stageNormMap = {
         ls: 'laser',
         laser_sawing: 'laser',
         ls_return: 'laser',
         sawing: 'laser',
         planning: 'planner',
-        sarin_final: 'blocking',
+        sarin_final: 'factory',
+        sarin: 'factory',
+        sarine: 'factory',
         bruting: 'blocking',
         mfg: 'blocking',
         mfg_polish: 'polishing',
@@ -1064,12 +1076,19 @@ function openQuickStageModal(pkt, initialMode = 'transfer') {
     updateQuickFactoryTypeFromRanges();
 
     const curStage = String(pkt.stage || 'galaxy').toLowerCase();
+    const tableShapeSelect = document.querySelector(`select[name="packet_predicted_shapes[${pkt.id}]"]`);
+    const tablePredPolishInput = document.querySelector(`input[name="packet_predicted_polish_weights[${pkt.id}]"]`);
+    const liveShape = (tableShapeSelect && tableShapeSelect.value) ? tableShapeSelect.value : (pkt.expected_shape || '');
+    const livePredPolish = (tablePredPolishInput && parseFloat(tablePredPolishInput.value || '0') > 0)
+        ? parseFloat(tablePredPolishInput.value)
+        : (parseFloat(pkt.predicted_polish_weight || '0') || 0);
+
     const tablePolishInput = document.querySelector(`input[name="packet_polish_weights[${pkt.id}]"]`);
 
     // Populate Polish Weight input and hint
     const polInput = document.getElementById('qmodal_polish_weight_input');
     const hintEl = document.getElementById('qmodal_predicted_wt_hint');
-    const predWt = parseFloat(pkt.predicted_polish_weight || '0') || 0;
+    const predWt = livePredPolish > 0 ? livePredPolish : (parseFloat(pkt.predicted_polish_weight || '0') || 0);
     const curPolWt = parseFloat(pkt.polish_weight || '0') || 0;
     const curPktWt = parseFloat(pkt.Wt || pkt.weight || '0') || 0;
     if (polInput) {
@@ -1131,13 +1150,6 @@ function openQuickStageModal(pkt, initialMode = 'transfer') {
     }
 
     document.getElementById('qmodal_remarks').value = '';
-    const tableShapeSelect = document.querySelector(`select[name="packet_predicted_shapes[${pkt.id}]"]`);
-    const tablePredPolishInput = document.querySelector(`input[name="packet_predicted_polish_weights[${pkt.id}]"]`);
-    const liveShape = tableShapeSelect && tableShapeSelect.value ? tableShapeSelect.value : (pkt.expected_shape || '');
-    const livePredPolish = tablePredPolishInput && parseFloat(tablePredPolishInput.value || '0') > 0
-        ? parseFloat(tablePredPolishInput.value)
-        : (parseFloat(pkt.predicted_polish_weight || '0') || 0);
-
     const shapeSelect = document.getElementById('qmodal_predicted_shape');
     if (shapeSelect) {
         shapeSelect.value = liveShape || '';
@@ -1508,7 +1520,9 @@ function submitQuickStageUpdate() {
         const cb = document.querySelector(`.pkt-bulk-cb[data-id="${packetId}"]`);
         const tr = cb?.closest('tr');
         const origInput = tr?.querySelector('input[name^="packet_original_weights["]');
-        const wt = parseFloat(presInput?.value || origInput?.value || cb?.getAttribute('data-weight') || '0') || presentWeight;
+        const modalWeightInput = parseFloat(document.getElementById('qmodal_weight_input')?.value || '0') || 0;
+        const rowVal = parseFloat(presInput?.value || origInput?.value || cb?.getAttribute('data-weight') || '0') || 0;
+        const wt = modalWeightInput > 0 ? modalWeightInput : (rowVal > 0 ? rowVal : presentWeight);
         if (wt > 0) {
             packetPresentWeights[packetId] = wt;
             postData.set('present_weight', wt.toFixed(3));

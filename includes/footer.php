@@ -77,20 +77,7 @@
         }
 
         const collapse = panel.querySelector('.jw-rep-collapse');
-        const wasCollapsed = panel.dataset.fullscreenWasCollapsed === 'true';
         delete panel.dataset.fullscreenWasCollapsed;
-        if (collapse && wasCollapsed && window.bootstrap) {
-            const restoreCollapsedState = function() {
-                if (collapse.classList.contains('show')) {
-                    window.bootstrap.Collapse.getOrCreateInstance(collapse, {toggle: false}).hide();
-                }
-            };
-            if (collapse.classList.contains('collapsing')) {
-                collapse.addEventListener('shown.bs.collapse', restoreCollapsedState, {once: true});
-            } else {
-                restoreCollapsedState();
-            }
-        }
     }
 
     window.toggleErpFullscreenPanel = function(button, event) {
@@ -112,9 +99,14 @@
 
         const collapse = panel.querySelector('.jw-rep-collapse');
         if (collapse) {
-            panel.dataset.fullscreenWasCollapsed = collapse.classList.contains('show') ? 'false' : 'true';
-            if (!collapse.classList.contains('show') && window.bootstrap) {
+            collapse.classList.add('show');
+            if (window.bootstrap && window.bootstrap.Collapse) {
                 window.bootstrap.Collapse.getOrCreateInstance(collapse, {toggle: false}).show();
+            }
+            const header = panel.querySelector('.jw-rep-header-bar');
+            if (header) {
+                header.classList.remove('collapsed');
+                header.setAttribute('aria-expanded', 'true');
             }
         }
 
@@ -122,6 +114,28 @@
         document.body.classList.add('erp-fullscreen-panel-active');
         updateFullscreenButton(panel, true);
     };
+
+    // When panel is in Fullscreen mode: keep it ALWAYS OPEN, prevent collapsing
+    document.addEventListener('click', function(event) {
+        const header = event.target.closest('.jw-rep-header-bar');
+        if (!header) return;
+        const panel = header.closest('.erp-fullscreen-panel');
+        if (!panel) return;
+
+        // In Fullscreen mode: always keep open
+        event.preventDefault();
+        event.stopPropagation();
+
+        const collapse = panel.querySelector('.jw-rep-collapse');
+        if (collapse) {
+            collapse.classList.add('show');
+            if (window.bootstrap && window.bootstrap.Collapse) {
+                window.bootstrap.Collapse.getOrCreateInstance(collapse, {toggle: false}).show();
+            }
+        }
+        header.classList.remove('collapsed');
+        header.setAttribute('aria-expanded', 'true');
+    }, true);
 
     document.addEventListener('keydown', function(event) {
         if (event.key !== 'Escape') return;
