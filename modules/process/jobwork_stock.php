@@ -887,6 +887,7 @@ $normActiveStage = normalize_process_stage($filterStage);
                                     "location"               => $row["current_location"] ?: "Surat",
                                     "party_id"               => (int)($row["party_id"] ?? 0),
                                     "polish_weight"          => (float)($row["polish_weight"] ?? 0),
+                                    "expected_shape"         => (string)($row["expected_shape"] ?? ""),
                                     "predicted_polish_weight"=> (float)($row["predicted_polish_weight"] ?? 0),
                                     "previous_factory_id"    => (int)($row["previous_factory_id"] ?? 0),
                                     "previous_factory_name"  => (string)($row["previous_factory_name"] ?? "")
@@ -1184,6 +1185,8 @@ $normActiveStage = normalize_process_stage($filterStage);
                                                                    data-party-id="<?= (int)($row['party_id'] ?? 0) ?>"
                                                                    data-return-date="<?= e($row['current_return_date'] ?? '') ?>"
                                                                    data-polish-weight="<?= number_format($storedPolishWt, 3, '.', '') ?>"
+                                                                   data-predicted-shape="<?= e($row['expected_shape'] ?? '') ?>"
+                                                                   data-predicted-polish-weight="<?= (float)($row['predicted_polish_weight'] ?? 0) ?>"
                                                                    onchange="syncKapanMasterCheckbox('<?= $collapseId ?>')">
                                                         </td>
                                                         <td class="text-muted font-mono small"><?= $pIdx + 1 ?></td>
@@ -1229,6 +1232,8 @@ $normActiveStage = normalize_process_stage($filterStage);
                                                                    data-party-id="<?= (int)($row['party_id'] ?? 0) ?>"
                                                                    data-return-date="<?= e($row['current_return_date'] ?? '') ?>"
                                                                    data-polish-weight="<?= number_format($storedPolishWt, 3, '.', '') ?>"
+                                                                   data-predicted-shape="<?= e($row['expected_shape'] ?? '') ?>"
+                                                                   data-predicted-polish-weight="<?= (float)($row['predicted_polish_weight'] ?? 0) ?>"
                                                                    onchange="syncKapanMasterCheckbox('<?= $collapseId ?>')">
                                                         </td>
                                                         <td class="text-muted font-mono small"><?= $pIdx + 1 ?></td>
@@ -1296,6 +1301,8 @@ $normActiveStage = normalize_process_stage($filterStage);
                                                                    data-party-id="<?= (int)($row['party_id'] ?? 0) ?>"
                                                                    data-return-date="<?= e($row['current_return_date'] ?? '') ?>"
                                                                    data-polish-weight="<?= number_format($storedPolishWt, 3, '.', '') ?>"
+                                                                   data-predicted-shape="<?= e($row['expected_shape'] ?? '') ?>"
+                                                                   data-predicted-polish-weight="<?= (float)($row['predicted_polish_weight'] ?? 0) ?>"
                                                                    onchange="syncKapanMasterCheckbox('<?= $collapseId ?>')">
                                                         </td>
                                                         <td class="text-muted font-mono small"><?= $pIdx + 1 ?></td>
@@ -1345,6 +1352,8 @@ $normActiveStage = normalize_process_stage($filterStage);
                                                                    data-party-id="<?= (int)($row['party_id'] ?? 0) ?>"
                                                                    data-return-date="<?= e($row['current_return_date'] ?? '') ?>"
                                                                    data-polish-weight="<?= number_format($storedPolishWt, 3, '.', '') ?>"
+                                                                   data-predicted-shape="<?= e($row['expected_shape'] ?? '') ?>"
+                                                                   data-predicted-polish-weight="<?= (float)($row['predicted_polish_weight'] ?? 0) ?>"
                                                                    onchange="syncKapanMasterCheckbox('<?= $collapseId ?>')">
                                                         </td>
                                                         <td class="text-muted font-mono small"><?= $pIdx + 1 ?></td>
@@ -1402,6 +1411,8 @@ $normActiveStage = normalize_process_stage($filterStage);
                                                                    data-party-id="<?= (int)($row['party_id'] ?? 0) ?>"
                                                                    data-return-date="<?= e($row['current_return_date'] ?? '') ?>"
                                                                    data-polish-weight="<?= number_format($storedPolishWt, 3, '.', '') ?>"
+                                                                   data-predicted-shape="<?= e($row['expected_shape'] ?? '') ?>"
+                                                                   data-predicted-polish-weight="<?= (float)($row['predicted_polish_weight'] ?? 0) ?>"
                                                                    onchange="syncKapanMasterCheckbox('<?= $collapseId ?>')">
                                                         </td>
                                                         <td class="text-muted font-mono small"><?= $pIdx + 1 ?></td>
@@ -1490,6 +1501,8 @@ $normActiveStage = normalize_process_stage($filterStage);
                                                                    data-party-id="<?= (int)($row['party_id'] ?? 0) ?>"
                                                                    data-return-date="<?= e($row['current_return_date'] ?? '') ?>"
                                                                    data-polish-weight="<?= number_format($storedPolishWt, 3, '.', '') ?>"
+                                                                   data-predicted-shape="<?= e($row['expected_shape'] ?? '') ?>"
+                                                                   data-predicted-polish-weight="<?= (float)($row['predicted_polish_weight'] ?? 0) ?>"
                                                                    onchange="syncKapanMasterCheckbox('<?= $collapseId ?>')">
                                                         </td>
                                                         <td class="text-muted font-mono small"><?= $pIdx + 1 ?></td>
@@ -1556,6 +1569,8 @@ $normActiveStage = normalize_process_stage($filterStage);
                                                                    data-party-id="<?= (int)($row['party_id'] ?? 0) ?>"
                                                                    data-return-date="<?= e($row['current_return_date'] ?? '') ?>"
                                                                    data-polish-weight="<?= number_format($storedPolishWt, 3, '.', '') ?>"
+                                                                   data-predicted-shape="<?= e($row['expected_shape'] ?? '') ?>"
+                                                                   data-predicted-polish-weight="<?= (float)($row['predicted_polish_weight'] ?? 0) ?>"
                                                                    onchange="syncKapanMasterCheckbox('<?= $collapseId ?>')">
                                                         </td>
                                                         <td class="text-muted font-mono small"><?= $pIdx + 1 ?></td>
@@ -1630,6 +1645,8 @@ $normActiveStage = normalize_process_stage($filterStage);
                                                                    data-party-id="<?= (int)($row['party_id'] ?? 0) ?>"
                                                                    data-return-date="<?= e($row['current_return_date'] ?? '') ?>"
                                                                    data-polish-weight="<?= number_format($storedPolishWt, 3, '.', '') ?>"
+                                                                   data-predicted-shape="<?= e($row['expected_shape'] ?? '') ?>"
+                                                                   data-predicted-polish-weight="<?= (float)($row['predicted_polish_weight'] ?? 0) ?>"
                                                                    onchange="syncKapanMasterCheckbox('<?= $collapseId ?>')">
                                                         </td>
                                                         <td class="text-muted font-mono small"><?= $pIdx + 1 ?></td>

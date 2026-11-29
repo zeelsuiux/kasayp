@@ -126,10 +126,38 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     $oldStage = strtolower(trim((string)($packet['current_stage'] ?? '')));
     $targetStageCode = strtolower(trim((string)$newStage));
-    if ($oldStage === 'sarin' && $targetStageCode === 'factory') {
-        $shapeValue = trim((string)($packet['expected_shape'] ?? ''));
+    $isSarin = in_array($oldStage, ['sarin', 'sarine', 'planning', 'planner', 'sarin_final'], true);
+    $isFactory = in_array($targetStageCode, ['factory', 'polishing', 'mfg', 'mfg_polish', 'blocking', 'faceting'], true);
+    if ($isSarin && $isFactory) {
+        $shapeValue = trim((string)($_POST['expected_shape'] ?? $_POST['predicted_shape'] ?? $packet['expected_shape'] ?? ''));
+        $predPolishWt = 0.0;
+        if (isset($_POST['predicted_polish_weight']) && trim((string)$_POST['predicted_polish_weight']) !== '') {
+            $predPolishWt = round((float)$_POST['predicted_polish_weight'], 3);
+        } else {
+            $predPolishWt = round((float)($packet['predicted_polish_weight'] ?? 0), 3);
+        }
+        $recentWt = 0.0;
+        if (isset($_POST['current_weight']) && trim((string)$_POST['current_weight']) !== '') {
+            $recentWt = round((float)$_POST['current_weight'], 3);
+        } elseif (isset($_POST['weight']) && trim((string)$_POST['weight']) !== '') {
+            $recentWt = round((float)$_POST['weight'], 3);
+        } else {
+            $recentWt = round(max((float)($packet['current_weight'] ?? 0), (float)($packet['weight'] ?? 0)), 3);
+        }
+
+        $missing = [];
         if ($shapeValue === '') {
-            set_flash('error', 'Sarinથી Factory મોકલતા પહેલાં Predicted Shape fill કરવી ફરજિયાત છે.');
+            $missing[] = 'Predicted Shape (આકાર)';
+        }
+        if ($predPolishWt <= 0) {
+            $missing[] = 'Predicted Polish Weight (અંદાજિત પોલિશ વજન > 0)';
+        }
+        if ($recentWt <= 0) {
+            $missing[] = 'Recent Weight (હાજર વજન > 0)';
+        }
+
+        if (!empty($missing)) {
+            set_flash('error', 'સરીન (Sarin) માંથી ફેક્ટરી (Factory) માં મોકલવા માટે ' . implode(', ', $missing) . ' હોવું ફરજિયાત છે.');
             header('Location: ' . BASE_URL . '/modules/process/update_stage.php?id=' . (int)$packet['id']);
             exit;
         }
@@ -247,6 +275,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $newStage, $location, $partyId, $assignedFactoryType, $shape, $canMakeSecond, $secondaryShape,
             $lsRequired, $lsStatus, $finalPktWeight, $polishWeight, $topsWeight, $packet['id']
         ]);
+
+        if ($isSarin && $isFactory) {
+            $pdo->prepare("UPDATE packets SET predicted_polish_weight = ?, current_weight = ? WHERE id = ?")->execute([$predPolishWt, $recentWt, $packet['id']]);
+        }
 
         $rateSnapshotJson = null;
         if ($partyId !== null) {
@@ -699,9 +731,10 @@ require_once __DIR__ . '/../../includes/header.php';
                     <div class="p-3 bg-light rounded-4 border mb-3">
                         <h6 class="fw-bold text-primary mb-2 d-flex align-items-center gap-1.5"><?= svg_icon('compass-drafting', '', 15) ?>Planner નોંધ</h6>
                         <div class="row g-3">
-                            <div class="col-md-4">
-                                <label class="form-label small fw-bold text-muted">મુખ્ય શેપ</label>
+                            <div class="col-md-3">
+                                <label class="form-label small fw-bold text-muted">મુખ્ય શેપ (Predicted Shape)</label>
                                 <select name="expected_shape" class="form-select">
+                                    <option value="" <?= empty($packet['expected_shape']) ? 'selected' : '' ?>>-- પસંદ કરો --</option>
                                     <option value="Round" <?= $packet['expected_shape'] === 'Round' ? 'selected' : '' ?>>Round Brilliant</option>
                                     <option value="Princess" <?= $packet['expected_shape'] === 'Princess' ? 'selected' : '' ?>>Princess</option>
                                     <option value="Emerald" <?= $packet['expected_shape'] === 'Emerald' ? 'selected' : '' ?>>Emerald</option>
@@ -711,14 +744,18 @@ require_once __DIR__ . '/../../includes/header.php';
                                     <option value="Cushion" <?= $packet['expected_shape'] === 'Cushion' ? 'selected' : '' ?>>Cushion</option>
                                 </select>
                             </div>
-                            <div class="col-md-4">
+                            <div class="col-md-3">
+                                <label class="form-label small fw-bold text-muted">અંદાજિત પોલિશ વજન (Ct)</label>
+                                <input type="number" step="0.001" min="0" name="predicted_polish_weight" class="form-control font-mono fw-bold" value="<?= (float)($packet['predicted_polish_weight'] ?? 0) > 0 ? number_format((float)$packet['predicted_polish_weight'], 3, '.', '') : '' ?>" placeholder="0.000">
+                            </div>
+                            <div class="col-md-3">
                                 <label class="form-label small fw-bold text-muted">બીજો ભાગ શક્ય છે?</label>
                                 <div class="form-check form-switch mt-2">
                                     <input class="form-check-input" type="checkbox" name="can_make_second_part" id="can_second" <?= !empty($packet['can_make_second_part']) ? 'checked' : '' ?>>
                                     <label class="form-check-label small" for="can_second">હા, બીજો ભાગ બનશે</label>
                                 </div>
                             </div>
-                            <div class="col-md-4">
+                            <div class="col-md-3">
                                 <label class="form-label small fw-bold text-muted">બીજા ભાગનો શેપ</label>
                                 <input type="text" name="secondary_shape" class="form-control" value="<?= e($packet['secondary_shape'] ?? '') ?>" placeholder="દા.ત. Princess, Pear">
                             </div>

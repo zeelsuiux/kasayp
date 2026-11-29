@@ -154,10 +154,11 @@ if (!$hasPolishReturnInModal) {
                     <div class="mb-3" id="qmodal_shape_wrap" style="display: none;">
                         <label class="form-label fw-bold text-dark mb-1.5 d-flex align-items-center gap-1.5">
                             <?= svg_icon('gem', 'text-primary', 15) ?>
-                            <span>આકાર (Shape)</span>
+                            <span>આકાર (Predicted Shape) *</span>
                         </label>
                         <select id="qmodal_predicted_shape" class="form-select fw-semibold text-dark">
-                            <option value="Round" selected>Round Brilliant</option>
+                            <option value="">-- આકાર પસંદ કરો (Select Shape) * --</option>
+                            <option value="Round">Round Brilliant</option>
                             <option value="Princess">Princess</option>
                             <option value="Emerald">Emerald</option>
                             <option value="Oval">Oval</option>
@@ -165,6 +166,24 @@ if (!$hasPolishReturnInModal) {
                             <option value="Marquise">Marquise</option>
                             <option value="Cushion">Cushion</option>
                         </select>
+                    </div>
+
+                    <!-- Predicted Polish Weight Field (Required when moving Sarin to Factory) -->
+                    <div class="mb-3" id="qmodal_pred_polish_weight_wrap" style="display: none;">
+                        <div class="p-3 rounded-4 border bg-primary-subtle border-primary-subtle">
+                            <label class="form-label fw-bold text-dark mb-1.5 d-flex align-items-center justify-content-between">
+                                <span class="d-flex align-items-center gap-1.5 text-primary">
+                                    <?= svg_icon('gem', 'text-primary', 16) ?>
+                                    <span>અંદાજિત પોલિશ વજન (Predicted Polish Wt) *</span>
+                                </span>
+                            </label>
+                            <div class="input-group input-group-sm">
+                                <input type="number" id="qmodal_predicted_polish_weight" class="form-control fw-bold font-mono text-primary text-end"
+                                       style="font-size: 1.05rem;" step="0.001" min="0.001" placeholder="0.000">
+                                <span class="input-group-text font-mono fw-bold bg-white text-primary">ct</span>
+                            </div>
+                            <div class="form-text text-muted mt-1" style="font-size: 0.72rem;">સરીન પ્લાનિંગ મુજબ અંદાજિત તૈયાર પોલિશ વજન (Ct)</div>
+                        </div>
                     </div>
 
                     <!-- Polish Weight Field (Editable when moving Factory to Polish / Boil / Polish Stock) -->
@@ -975,11 +994,17 @@ function onQuickModalStageChange(val) {
     if (factoryTypeWrap) factoryTypeWrap.style.display = showFactoryType ? 'block' : 'none';
     if (factoryTypeSelect) factoryTypeSelect.required = false;
 
-    // Show/Hide Predicted Shape (Visible when target is Factory or coming from Sarin)
+    // Show/Hide Predicted Shape & Predicted Polish Wt (Visible when target is Factory or coming from Sarin)
     const shapeWrap = document.getElementById('qmodal_shape_wrap');
+    const predPolishWtWrap = document.getElementById('qmodal_pred_polish_weight_wrap');
+    const isSarinStage = ['sarin', 'sarine', 'planning', 'planner', 'sarin_final'].includes(currentStage);
+    const isFactoryTarget = ['factory', 'polishing', 'mfg', 'mfg_polish', 'blocking', 'faceting'].includes(targetCode);
+    const showSarinFields = (isFactoryTarget || isSarinStage);
     if (shapeWrap) {
-        const showShape = (targetCode === 'factory' || currentStage === 'sarin');
-        shapeWrap.style.display = showShape ? 'block' : 'none';
+        shapeWrap.style.display = showSarinFields ? 'block' : 'none';
+    }
+    if (predPolishWtWrap) {
+        predPolishWtWrap.style.display = showSarinFields ? 'block' : 'none';
     }
 
     // Show/Hide Polish Weight (Visible when coming from Factory or moving into Polish / Boiling / Stock)
@@ -1106,9 +1131,20 @@ function openQuickStageModal(pkt, initialMode = 'transfer') {
     }
 
     document.getElementById('qmodal_remarks').value = '';
+    const tableShapeSelect = document.querySelector(`select[name="packet_predicted_shapes[${pkt.id}]"]`);
+    const tablePredPolishInput = document.querySelector(`input[name="packet_predicted_polish_weights[${pkt.id}]"]`);
+    const liveShape = tableShapeSelect && tableShapeSelect.value ? tableShapeSelect.value : (pkt.expected_shape || '');
+    const livePredPolish = tablePredPolishInput && parseFloat(tablePredPolishInput.value || '0') > 0
+        ? parseFloat(tablePredPolishInput.value)
+        : (parseFloat(pkt.predicted_polish_weight || '0') || 0);
+
     const shapeSelect = document.getElementById('qmodal_predicted_shape');
     if (shapeSelect) {
-        shapeSelect.value = pkt.expected_shape || 'Round';
+        shapeSelect.value = liveShape || '';
+    }
+    const predPolInput = document.getElementById('qmodal_predicted_polish_weight');
+    if (predPolInput) {
+        predPolInput.value = livePredPolish > 0 ? livePredPolish.toFixed(3) : '';
     }
     const singleActions = document.getElementById('qmodal_single_actions');
     if (singleActions) {
@@ -1216,9 +1252,16 @@ function openBulkStageModal(pkts, initialMode = 'transfer') {
     onQuickModalStageChange(document.getElementById('qmodal_target_stage').value);
     selectQuickModalPartyById('');
     document.getElementById('qmodal_remarks').value = '';
+    const firstTableShape = document.querySelector(`select[name="packet_predicted_shapes[${pkts[0]?.id}]"]`)?.value || pkts[0]?.expected_shape || '';
+    const firstTablePredPol = document.querySelector(`input[name="packet_predicted_polish_weights[${pkts[0]?.id}]"]`)?.value || pkts[0]?.predicted_polish_weight || '';
     const shapeSelect = document.getElementById('qmodal_predicted_shape');
     if (shapeSelect) {
-        shapeSelect.value = pkts[0]?.expected_shape || 'Round';
+        shapeSelect.value = firstTableShape || '';
+    }
+    const predPolInput = document.getElementById('qmodal_predicted_polish_weight');
+    if (predPolInput) {
+        const firstPredWt = parseFloat(firstTablePredPol || '0') || 0;
+        predPolInput.value = firstPredWt > 0 ? firstPredWt.toFixed(3) : '';
     }
 
     const singleActions = document.getElementById('qmodal_single_actions');
@@ -1283,6 +1326,68 @@ function submitQuickStageUpdate() {
         return;
     }
 
+    // STRICT CHECK FOR SARIN -> FACTORY:
+    // Only allow issue to factory IF:
+    // 1. Predicted Shape is present
+    // 2. Predicted Polish Weight > 0
+    // 3. Recent Weight > 0
+    const isTargetFactoryStage = ['factory', 'polishing', 'mfg', 'mfg_polish', 'blocking', 'faceting'].includes(targetStage);
+    if (isTargetFactoryStage) {
+        const modalShape = document.getElementById('qmodal_predicted_shape')?.value || '';
+        const modalPredPolishWt = parseFloat(document.getElementById('qmodal_predicted_polish_weight')?.value || '0') || 0;
+        const modalRecentWt = parseFloat(document.getElementById('qmodal_weight_input')?.value || '0') || 0;
+
+        const idsToCheck = packetIds
+            ? packetIds.split(',').map(s => s.trim()).filter(Boolean)
+            : (packetId && packetId !== '0' ? [String(packetId)] : []);
+
+        const sarinValidationErrors = [];
+
+        idsToCheck.forEach(id => {
+            const cb = document.querySelector(`.pkt-bulk-cb[data-id="${id}"]`);
+            const tr = cb?.closest('tr');
+            const rowStage = String(cb?.getAttribute('data-stage') || currentStage).toLowerCase();
+            const isSarinPacket = ['sarin', 'sarine', 'planning', 'planner', 'sarin_final'].includes(rowStage);
+
+            if (isSarinPacket) {
+                const rowShapeSelect = tr ? tr.querySelector(`select[name="packet_predicted_shapes[${id}]"]`) : null;
+                const rowPredPolishInput = tr ? tr.querySelector(`input[name="packet_predicted_polish_weights[${id}]"]`) : null;
+                const rowPresentInput = tr ? tr.querySelector(`input[name="packet_present_weights[${id}]"]`) : null;
+
+                const effectiveShape = (rowShapeSelect && rowShapeSelect.value)
+                    ? rowShapeSelect.value
+                    : (modalShape || cb?.getAttribute('data-predicted-shape') || (window._currentQuickPacket && String(window._currentQuickPacket.id) === String(id) ? (window._currentQuickPacket.expected_shape || '') : ''));
+
+                const effectivePredPolish = (rowPredPolishInput && parseFloat(rowPredPolishInput.value || '0') > 0)
+                    ? parseFloat(rowPredPolishInput.value)
+                    : (modalPredPolishWt > 0
+                        ? modalPredPolishWt
+                        : (parseFloat(cb?.getAttribute('data-predicted-polish-weight') || '0') || (window._currentQuickPacket && String(window._currentQuickPacket.id) === String(id) ? (parseFloat(window._currentQuickPacket.predicted_polish_weight || '0') || 0) : 0)));
+
+                const effectiveRecentWt = (rowPresentInput && parseFloat(rowPresentInput.value || '0') > 0)
+                    ? parseFloat(rowPresentInput.value)
+                    : (idsToCheck.length === 1 && modalRecentWt > 0
+                        ? modalRecentWt
+                        : (parseFloat(cb?.getAttribute('data-weight') || '0') || (window._currentQuickPacket && String(window._currentQuickPacket.id) === String(id) ? (parseFloat(window._currentQuickPacket.weight || window._currentQuickPacket.Wt || '0') || 0) : 0)));
+
+                const pktNo = cb?.getAttribute('data-packet-no') || (window._currentQuickPacket && String(window._currentQuickPacket.id) === String(id) ? (window._currentQuickPacket.packet_no || `#${id}`) : `#${id}`);
+                const missing = [];
+                if (!effectiveShape) missing.push('Predicted Shape (આકાર)');
+                if (effectivePredPolish <= 0) missing.push('Predicted Polish Weight (> 0)');
+                if (effectiveRecentWt <= 0) missing.push('Recent Weight (> 0)');
+
+                if (missing.length > 0) {
+                    sarinValidationErrors.push(`${pktNo}: ${missing.join(', ')}`);
+                }
+            }
+        });
+
+        if (sarinValidationErrors.length > 0) {
+            alert("સરીન (Sarin) માંથી ફેક્ટરી (Factory) માં મોકલવા માટે આ 3 વિગતો હોવી ફરજિયાત છે:\n1. Predicted Shape (આકાર)\n2. Predicted Polish Weight (અંદાજિત પોલિશ વજન > 0)\n3. Recent Weight (હાજર વજન > 0)\n\nખૂટતી વિગતો વાળા પેકેટ્સ:\n• " + sarinValidationErrors.join("\n• "));
+            return;
+        }
+    }
+
     const targetSelect = document.getElementById('qmodal_target_stage');
     const targetRole = targetSelect?.selectedOptions[0]?.getAttribute('data-party-role') || '';
     if (targetRole && (!partyId || partyId === '0')) {
@@ -1323,19 +1428,41 @@ function submitQuickStageUpdate() {
         'polish_billing_type',
         document.querySelector('#qmodal_polish_billing_wrap input[type="radio"]:checked')?.value || ''
     );
-    const shapeVal = document.getElementById('qmodal_predicted_shape')?.value || 'Round';
-    postData.append('predicted_shape', shapeVal);
+    const shapeVal = document.getElementById('qmodal_predicted_shape')?.value || '';
+    if (shapeVal) {
+        postData.append('predicted_shape', shapeVal);
+    }
     const packetPredictedShapes = {};
     if (packetIds) {
         packetIds.split(',').forEach(id => {
             const rowShapeSelect = document.querySelector(`select[name="packet_predicted_shapes[${id}]"]`);
             if (rowShapeSelect && rowShapeSelect.value) {
                 packetPredictedShapes[id] = rowShapeSelect.value;
-            } else {
+            } else if (shapeVal) {
                 packetPredictedShapes[id] = shapeVal;
             }
         });
         postData.append('packet_predicted_shapes', JSON.stringify(packetPredictedShapes));
+    }
+
+    const predPolishVal = parseFloat(document.getElementById('qmodal_predicted_polish_weight')?.value || '0') || 0;
+    if (predPolishVal > 0) {
+        postData.append('predicted_polish_weight', predPolishVal.toFixed(3));
+    }
+    const packetPredictedPolishWeights = {};
+    if (packetIds) {
+        packetIds.split(',').forEach(id => {
+            const rowPredInput = document.querySelector(`input[name="packet_predicted_polish_weights[${id}]"]`);
+            const rVal = parseFloat(rowPredInput?.value || '0') || 0;
+            if (rVal > 0) {
+                packetPredictedPolishWeights[id] = rVal.toFixed(3);
+            } else if (predPolishVal > 0) {
+                packetPredictedPolishWeights[id] = predPolishVal.toFixed(3);
+            }
+        });
+        postData.append('packet_predicted_polish_weights', JSON.stringify(packetPredictedPolishWeights));
+    } else if (packetId && predPolishVal > 0) {
+        postData.append('packet_predicted_polish_weights', JSON.stringify({ [packetId]: predPolishVal.toFixed(3) }));
     }
     const packetReturnDates = {};
     if (packetIds) {
@@ -1472,9 +1599,17 @@ function getCheckedPackets() {
         const tr = cb.closest('tr');
         const origInput = tr ? tr.querySelector('input[name^="packet_original_weights["]') : null;
         const presInput = tr ? tr.querySelector('input[name^="packet_present_weights["]') : null;
+        const shapeSelect = tr ? tr.querySelector('select[name^="packet_predicted_shapes["]') : null;
+        const predPolInput = tr ? tr.querySelector('input[name^="packet_predicted_polish_weights["]') : null;
+
         const enteredWt = parseFloat(presInput?.value || origInput?.value || '0') || 0;
         const attrWt = parseFloat(cb.getAttribute('data-weight') || '0') || 0;
         const effectiveWt = enteredWt > 0 ? enteredWt : attrWt;
+
+        const effectiveShape = (shapeSelect && shapeSelect.value) ? shapeSelect.value : (cb.getAttribute('data-predicted-shape') || '');
+        const effectivePredPol = (predPolInput && parseFloat(predPolInput.value || '0') > 0)
+            ? parseFloat(predPolInput.value)
+            : (parseFloat(cb.getAttribute('data-predicted-polish-weight') || '0') || 0);
 
         list.push({
             id: parseInt(cb.getAttribute('data-id') || '0', 10),
@@ -1485,7 +1620,9 @@ function getCheckedPackets() {
             location: cb.getAttribute('data-location') || 'Surat',
             party_id: parseInt(cb.getAttribute('data-party-id') || '0', 10),
             return_date: cb.getAttribute('data-return-date') || '',
-            polish_weight: parseFloat(cb.getAttribute('data-polish-weight') || '0') || 0
+            polish_weight: parseFloat(cb.getAttribute('data-polish-weight') || '0') || 0,
+            expected_shape: effectiveShape,
+            predicted_polish_weight: effectivePredPol
         });
     });
     return list.filter(p => p.id > 0);

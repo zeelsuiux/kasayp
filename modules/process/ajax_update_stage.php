@@ -295,6 +295,15 @@ if (is_string($packetPredictedShapesRaw)) {
     $packetPredictedShapes = is_array($packetPredictedShapesRaw) ? $packetPredictedShapesRaw : [];
 }
 
+$predictedPolishWeight = isset($_POST['predicted_polish_weight']) ? (float)$_POST['predicted_polish_weight'] : (isset($jsonData['predicted_polish_weight']) ? (float)$jsonData['predicted_polish_weight'] : null);
+$packetPredictedPolishWeightsRaw = $_POST['packet_predicted_polish_weights'] ?? $jsonData['packet_predicted_polish_weights'] ?? [];
+if (is_string($packetPredictedPolishWeightsRaw)) {
+    $packetPredictedPolishWeightsDecoded = json_decode($packetPredictedPolishWeightsRaw, true);
+    $packetPredictedPolishWeights = is_array($packetPredictedPolishWeightsDecoded) ? $packetPredictedPolishWeightsDecoded : [];
+} else {
+    $packetPredictedPolishWeights = is_array($packetPredictedPolishWeightsRaw) ? $packetPredictedPolishWeightsRaw : [];
+}
+
 if ($requireUnassigned) {
     foreach ($packets as $packet) {
         $isActive = (
@@ -821,20 +830,71 @@ try {
     if (!$undoLastStage && $targetStage !== 'reassort') {
         $missingReturnDates = [];
         $validatedPacketReturnDates = [];
-        $missingPredictedShapes = [];
+        $sarinToFactoryErrors = [];
         $missingPolishBillingTypes = [];
         foreach ($packets as $packet) {
             $packetIdForDate = (int)$packet['id'];
             $oldPacketStage = strtolower(trim((string)($packet['current_stage'] ?? '')));
-            $isSarinToFactory = $oldPacketStage === 'sarin'
-                && strtolower(trim($targetStage)) === 'factory';
+            $resolvedDestStage = $isNextMode
+                ? strtolower(trim((string)resolve_next_stage_code($oldPacketStage, $orderedStageCodes, $stageAliases)))
+                : strtolower(trim((string)$targetStage));
+
+            $isOldSarin = in_array($oldPacketStage, ['sarin', 'sarine', 'planning', 'planner', 'sarin_final'], true);
+            $isDestFactory = in_array($resolvedDestStage, ['factory', 'polishing', 'mfg', 'mfg_polish', 'blocking', 'faceting'], true);
+            $isSarinToFactory = $isOldSarin && $isDestFactory;
+
             if ($isSarinToFactory) {
-                $packetShape = trim((string)($packetPredictedShapes[$packetIdForDate] ?? $predictedShape ?: ($packet['expected_shape'] ?? '')));
-                if ($packetShape === '') {
-                    $packetShape = 'Round';
+                // 1. Predicted Shape
+                $candidateShape = trim((string)($packetPredictedShapes[$packetIdForDate] ?? $predictedShape ?: ($packet['expected_shape'] ?? '')));
+
+                // 2. Predicted Polish Weight
+                $candidatePredPolishWt = 0.0;
+                if (isset($packetPredictedPolishWeights[$packetIdForDate]) && trim((string)$packetPredictedPolishWeights[$packetIdForDate]) !== '') {
+                    $candidatePredPolishWt = round((float)$packetPredictedPolishWeights[$packetIdForDate], 3);
+                } elseif ($predictedPolishWeight !== null && (float)$predictedPolishWeight > 0) {
+                    $candidatePredPolishWt = round((float)$predictedPolishWeight, 3);
+                } else {
+                    $candidatePredPolishWt = round((float)($packet['predicted_polish_weight'] ?? 0), 3);
                 }
-                $pdo->prepare("UPDATE packets SET expected_shape = ? WHERE id = ?")->execute([$packetShape, $packetIdForDate]);
-                $packet['expected_shape'] = $packetShape;
+
+                // 3. Recent Weight
+                $candidateRecentWt = 0.0;
+                if (isset($packetPresentWeights[$packetIdForDate]) && trim((string)$packetPresentWeights[$packetIdForDate]) !== '') {
+                    $candidateRecentWt = round((float)$packetPresentWeights[$packetIdForDate], 3);
+                } elseif ($presentWeight > 0 && count($packets) === 1) {
+                    $candidateRecentWt = round((float)$presentWeight, 3);
+                } else {
+                    $candidateRecentWt = round(max((float)($packet['current_weight'] ?? 0), (float)($packet['weight'] ?? 0), (float)($packet['original_weight'] ?? 0)), 3);
+                }
+
+                $pktLabel = (string)($packet['packet_no'] ?: ($packet['diamond_no'] ?: ('#' . $packetIdForDate)));
+                $missingFields = [];
+                if ($candidateShape === '') {
+                    $missingFields[] = 'Predicted Shape (આકાર)';
+                }
+                if ($candidatePredPolishWt <= 0) {
+                    $missingFields[] = 'Predicted Polish Weight (અંદાજિત પોલિશ વજન > 0)';
+                }
+                if ($candidateRecentWt <= 0) {
+                    $missingFields[] = 'Recent Weight (હાજર વજન > 0)';
+                }
+
+                if (!empty($missingFields)) {
+                    $sarinToFactoryErrors[] = "• પેકેટ {$pktLabel}: " . implode(', ', $missingFields);
+                } else {
+                    $pdo->prepare("
+                        UPDATE packets 
+                        SET expected_shape = ?, 
+                            predicted_polish_weight = ?, 
+                            current_weight = ?,
+                            weight = ?
+                        WHERE id = ?
+                    ")->execute([$candidateShape, $candidatePredPolishWt, $candidateRecentWt, $candidateRecentWt, $packetIdForDate]);
+                    $packet['expected_shape'] = $candidateShape;
+                    $packet['predicted_polish_weight'] = $candidatePredPolishWt;
+                    $packet['current_weight'] = $candidateRecentWt;
+                    $packet['weight'] = $candidateRecentWt;
+                }
             }
             $isPolishedToBilling = $oldPacketStage === 'polished'
                 && in_array(strtolower(trim($targetStage)), ['boil', 'weekly_boil', 'boil_polish'], true);
@@ -875,6 +935,13 @@ try {
                 $candidateDate = date('Y-m-d');
             }
             $validatedPacketReturnDates[$packetIdForDate] = $candidateDate;
+        }
+
+        if (!empty($sarinToFactoryErrors)) {
+            throw new \InvalidArgumentException(
+                "સરીન (Sarin) માંથી ફેક્ટરી (Factory) માં મોકલવા માટે આ 3 વિગતો (Predicted Shape, Predicted Polish Weight અને Recent Weight) હોવી ફરજિયાત છે:\n" .
+                implode("\n", $sarinToFactoryErrors)
+            );
         }
 
         if ($missingPolishBillingTypes !== []) {
