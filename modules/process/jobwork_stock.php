@@ -90,7 +90,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (($_POST['action'] ?? '') === 'upda
                 if ($packetId <= 0) continue;
 
                 $packetStmt = $pdo->prepare("
-                    SELECT id, kapan_id, current_stage, packet_no, diamond_no, assigned_party_id
+                    SELECT id, kapan_id, current_stage, packet_no, diamond_no, assigned_party_id,
+                           weight, original_weight, current_weight, expected_shape, predicted_polish_weight, polish_weight
                     FROM packets
                     WHERE id = ? LIMIT 1
                 ");
@@ -105,7 +106,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (($_POST['action'] ?? '') === 'upda
                 // 1. Actual Weight (if submitted)
                 if (isset($weights[$packetId]) && trim((string)$weights[$packetId]) !== '') {
                     $weight = round((float)$weights[$packetId], 3);
-                    if ($weight > 0) {
+                    $oldWeight = isset($packet['weight']) ? round((float)$packet['weight'], 3) : 0.0;
+                    if ($weight > 0 && abs($weight - $oldWeight) > 0.0001) {
                         $updateStmt->execute([$weight, $weight, $weight, $packetId, $kapanId]);
                         $rowChanged = true;
                     }
@@ -114,7 +116,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (($_POST['action'] ?? '') === 'upda
                 // 2. Recent Weight (if submitted)
                 if (isset($presentWeights[$packetId]) && trim((string)$presentWeights[$packetId]) !== '') {
                     $presentWeight = round((float)$presentWeights[$packetId], 3);
-                    if ($presentWeight > 0) {
+                    $oldCurWeight = isset($packet['current_weight']) ? round((float)$packet['current_weight'], 3) : 0.0;
+                    if ($presentWeight > 0 && abs($presentWeight - $oldCurWeight) > 0.0001) {
                         $pdo->prepare("UPDATE packets SET current_weight = ? WHERE id = ?")->execute([$presentWeight, $packetId]);
                         $rowChanged = true;
                     }
@@ -124,8 +127,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (($_POST['action'] ?? '') === 'upda
                 if (isset($predictedShapes[$packetId])) {
                     $allowedShapes = ['Round', 'Princess', 'Emerald', 'Oval', 'Pear', 'Marquise', 'Cushion'];
                     $shape = trim((string)$predictedShapes[$packetId]);
-                    if (in_array($shape, $allowedShapes, true)) {
-                        $pdo->prepare("UPDATE packets SET expected_shape = ? WHERE id = ?")->execute([$shape, $packetId]);
+                    $oldShape = trim((string)($packet['expected_shape'] ?? ''));
+                    if ($shape !== '' && in_array($shape, $allowedShapes, true)) {
+                        if ($shape !== $oldShape) {
+                            $pdo->prepare("UPDATE packets SET expected_shape = ? WHERE id = ?")->execute([$shape, $packetId]);
+                            $rowChanged = true;
+                        }
+                    } elseif ($shape === '' && $oldShape !== '') {
+                        $pdo->prepare("UPDATE packets SET expected_shape = NULL WHERE id = ?")->execute([$packetId]);
                         $rowChanged = true;
                     }
                 }
@@ -133,15 +142,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (($_POST['action'] ?? '') === 'upda
                 // 4. Predicted Polish Weight (if submitted)
                 if (isset($predictedPolishWeights[$packetId])) {
                     $rawPred = trim((string)$predictedPolishWeights[$packetId]);
-                    if ($rawPred === '') {
-                        $pdo->prepare("UPDATE packets SET predicted_polish_weight = NULL WHERE id = ?")->execute([$packetId]);
-                        $rowChanged = true;
-                    } else {
+                    $oldPred = isset($packet['predicted_polish_weight']) && $packet['predicted_polish_weight'] !== null
+                        ? round((float)$packet['predicted_polish_weight'], 3)
+                        : null;
+                    if ($rawPred !== '') {
                         $val = round((float)$rawPred, 3);
-                        if ($val >= 0) {
+                        if ($val >= 0 && ($oldPred === null || abs($val - $oldPred) > 0.0001)) {
                             $pdo->prepare("UPDATE packets SET predicted_polish_weight = ? WHERE id = ?")->execute([$val, $packetId]);
                             $rowChanged = true;
                         }
+                    } elseif ($oldPred !== null && $rawPred === '') {
+                        $pdo->prepare("UPDATE packets SET predicted_polish_weight = NULL WHERE id = ?")->execute([$packetId]);
+                        $rowChanged = true;
                     }
                 }
 
@@ -150,7 +162,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (($_POST['action'] ?? '') === 'upda
                     $rawPolWt = trim((string)$polishWeights[$packetId]);
                     if ($rawPolWt !== '') {
                         $polWt = round((float)$rawPolWt, 3);
-                        if ($polWt >= 0) {
+                        $oldPolWt = isset($packet['polish_weight']) && $packet['polish_weight'] !== null
+                            ? round((float)$packet['polish_weight'], 3)
+                            : null;
+                        if ($polWt >= 0 && ($oldPolWt === null || abs($polWt - $oldPolWt) > 0.0001)) {
                             $pdo->prepare("UPDATE packets SET polish_weight = ? WHERE id = ?")->execute([$polWt, $packetId]);
                             if ($polWt > 0 && in_array($stageCode, ['factory', 'mfg', 'mfg_polish', 'polishing', 'polished'], true)) {
                                 $pdo->prepare("UPDATE packets SET current_weight = ? WHERE id = ?")->execute([$polWt, $packetId]);
@@ -168,15 +183,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (($_POST['action'] ?? '') === 'upda
                         $chkP = $pdo->prepare("SELECT party_name FROM parties WHERE id = ?");
                         $chkP->execute([$newPartyId]);
                         $pName = (string)$chkP->fetchColumn();
-                        $pdo->prepare("
-                            UPDATE diamond_stage_history 
-                            SET party_id = ?, party_name = ? 
-                            WHERE id = (
-                                SELECT id FROM diamond_stage_history 
-                                WHERE packet_id = ? AND stage_code = ? 
-                                ORDER BY id DESC LIMIT 1
-                            )
-                        ")->execute([$newPartyId, $pName, $packetId, (string)$packet['current_stage']]);
+
+                        $histStmt = $pdo->prepare("SELECT id FROM diamond_stage_history WHERE packet_id = ? AND stage_code = ? ORDER BY id DESC LIMIT 1");
+                        $histStmt->execute([$packetId, (string)$packet['current_stage']]);
+                        $hId = $histStmt->fetchColumn();
+                        if ($hId) {
+                            $pdo->prepare("UPDATE diamond_stage_history SET party_id = ?, party_name = ? WHERE id = ?")->execute([$newPartyId, $pName, (int)$hId]);
+                        }
                         $rowChanged = true;
                     }
                 }
@@ -185,17 +198,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (($_POST['action'] ?? '') === 'upda
                 if (array_key_exists($packetId, $returnDates)) {
                     $rawReturnDate = trim((string)$returnDates[$packetId]);
                     $returnDate = preg_match('/^\d{4}-\d{2}-\d{2}$/', $rawReturnDate) ? $rawReturnDate : null;
-                    $updateHistory = $pdo->prepare("
-                        UPDATE diamond_stage_history
-                        SET return_date = ?
-                        WHERE id = (
-                            SELECT id FROM diamond_stage_history
-                            WHERE packet_id = ? AND stage_code = ?
-                            ORDER BY id DESC LIMIT 1
-                        )
-                    ");
-                    $updateHistory->execute([$returnDate, $packetId, (string)$packet['current_stage']]);
-                    if ($updateHistory->rowCount() === 0 && $returnDate !== null) {
+
+                    $histStmt = $pdo->prepare("SELECT id, return_date FROM diamond_stage_history WHERE packet_id = ? AND stage_code = ? ORDER BY id DESC LIMIT 1");
+                    $histStmt->execute([$packetId, (string)$packet['current_stage']]);
+                    $histRow = $histStmt->fetch(PDO::FETCH_ASSOC);
+
+                    if ($histRow) {
+                        $existingRetDate = $histRow['return_date'] ? substr((string)$histRow['return_date'], 0, 10) : null;
+                        if ($returnDate !== $existingRetDate) {
+                            $pdo->prepare("UPDATE diamond_stage_history SET return_date = ? WHERE id = ?")->execute([$returnDate, (int)$histRow['id']]);
+                            $rowChanged = true;
+                        }
+                    } elseif ($returnDate !== null) {
                         $dNo = $packet['diamond_no'] ?: $packet['packet_no'];
                         $pdo->prepare("
                             INSERT INTO diamond_stage_history (
@@ -209,8 +223,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (($_POST['action'] ?? '') === 'upda
                             ucfirst(str_replace('_', ' ', (string)$packet['current_stage'])),
                             $returnDate
                         ]);
+                        $rowChanged = true;
                     }
-                    $rowChanged = true;
                 }
 
                 if ($rowChanged) {
@@ -365,7 +379,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (($_POST['action'] ?? '') === 'upda
             }
 
             $pdo->commit();
-            set_flash('success', "{$updatedCount} Pcs ના મૂળ વજન સફળતાપૂર્વક સેવ થયા.");
+            if ($updatedCount > 0) {
+                set_flash('success', "{$updatedCount} પેકેટ્સના ફેરફારો સફળતાપૂર્વક સાચવવામાં આવ્યા.");
+            } else {
+                set_flash('info', "બધી વિગતો પહેલેથી જ સાચવેલી છે.");
+            }
         } catch (\Throwable $ex) {
             if ($pdo->inTransaction()) {
                 $pdo->rollBack();
@@ -863,7 +881,7 @@ $normActiveStage = normalize_process_stage($filterStage);
     </div>
 
     <div class="p-3" style="background: #f8fafc;">
-        <form method="POST" id="jobWorkOriginalWeightForm" onsubmit="return validateJobWorkSplitWeights(event);" action="<?= BASE_URL ?>/modules/process/jobwork_stock.php<?= ($_SERVER['QUERY_STRING'] ?? '') !== '' ? '?' . e($_SERVER['QUERY_STRING']) : '' ?>">
+        <form method="POST" id="jobWorkOriginalWeightForm" novalidate onsubmit="return validateJobWorkSplitWeights(event);" action="<?= BASE_URL ?>/modules/process/jobwork_stock.php<?= ($_SERVER['QUERY_STRING'] ?? '') !== '' ? '?' . e($_SERVER['QUERY_STRING']) : '' ?>">
             <?= csrf_field() ?>
             <input type="hidden" name="action" value="update_packet_original_weights">
         <?php if (empty($jwReportKapans)): ?>
@@ -1463,7 +1481,7 @@ $normActiveStage = normalize_process_stage($filterStage);
                                                                 <input type="number"
                                                                        name="packet_present_weights[<?= (int)$row['id'] ?>]"
                                                                        value="<?= number_format($rCurWt, 3, '.', '') ?>"
-                                                                       step="0.001" min="0.001" required
+                                                                       step="0.001" min="0"
                                                                        class="form-control font-mono fw-bold text-end jobwork-present-weight"
                                                                        title="Recent Weight">
                                                                 <span class="input-group-text font-mono small px-1">ct</span>
@@ -1531,7 +1549,7 @@ $normActiveStage = normalize_process_stage($filterStage);
                                                                 <input type="number"
                                                                        name="packet_present_weights[<?= (int)$row['id'] ?>]"
                                                                        value="<?= number_format($rCurWt, 3, '.', '') ?>"
-                                                                       step="0.001" min="0.001" required
+                                                                       step="0.001" min="0"
                                                                        class="form-control font-mono fw-bold text-end jobwork-present-weight"
                                                                        title="Recent Weight">
                                                                 <span class="input-group-text font-mono small px-1">ct</span>
@@ -1743,7 +1761,7 @@ $normActiveStage = normalize_process_stage($filterStage);
                                                                 <input type="number"
                                                                        name="packet_present_weights[<?= (int)$row['id'] ?>]"
                                                                        value="<?= number_format($rCurWt, 3, '.', '') ?>"
-                                                                       step="0.001" min="0.001" required
+                                                                       step="0.001" min="0"
                                                                        class="form-control font-mono fw-bold text-end jobwork-present-weight"
                                                                        title="હાજર Pcs વજન">
                                                                 <span class="input-group-text font-mono small px-1">ct</span>
@@ -1862,34 +1880,44 @@ window.escapeHtml = window.escapeHtml || function(value) {
 };
 
 window.validateJobWorkSplitWeights = function(event) {
-    const dynamicRows = document.querySelectorAll('.jobwork-dynamic-split-row');
-    const grouped = {};
-    dynamicRows.forEach(function(row) {
-        const parentId = row.getAttribute('data-parent-id');
-        if (!grouped[parentId]) grouped[parentId] = [];
-        grouped[parentId].push(row);
-    });
+    try {
+        const dynamicRows = document.querySelectorAll('.jobwork-dynamic-split-row');
+        if (!dynamicRows || dynamicRows.length === 0) return true;
 
-    for (const parentId in grouped) {
-        const parentRow = document.querySelector('button[onclick*="addJobWorkSplitPart(' + parentId + ',"]')?.closest('tr');
-        const parentName = parentRow?.querySelector('td:nth-child(3)')?.textContent.trim() || ('#' + parentId);
-        const parentInput = document.querySelector('input[name="packet_original_weights[' + parentId + ']"]');
-        const parentWeight = parseFloat(parentInput?.value || '0') || 0;
-        let splitTotal = 0;
-        for (const row of grouped[parentId]) {
-            const input = row.querySelector('.jobwork-split-weight');
-            const weight = parseFloat(input.value || '0') || 0;
-            if (weight > 0 && parentWeight > 0 && weight > parentWeight + 0.001) {
-                alert(parentName + ' no individual part weight main diamond weight (' + parentWeight.toFixed(3) + ' ct) thi વધારે નથી.');
-                input.focus();
+        const grouped = {};
+        dynamicRows.forEach(function(row) {
+            const parentId = row.getAttribute('data-parent-id');
+            if (parentId) {
+                if (!grouped[parentId]) grouped[parentId] = [];
+                grouped[parentId].push(row);
+            }
+        });
+
+        for (const parentId in grouped) {
+            const parentRow = document.querySelector('button[onclick*="addJobWorkSplitPart(' + parentId + ',"]')?.closest('tr');
+            const parentName = parentRow?.querySelector('td:nth-child(3)')?.textContent.trim() || ('#' + parentId);
+            const parentInput = document.querySelector('input[name="packet_original_weights[' + parentId + ']"]')
+                || document.querySelector('input[name="packet_present_weights[' + parentId + ']"]');
+            const parentWeight = parseFloat(parentInput?.value || parentRow?.getAttribute('data-weight') || '0') || 0;
+            let splitTotal = 0;
+            for (const row of grouped[parentId]) {
+                const input = row.querySelector('.jobwork-split-weight');
+                if (!input) continue;
+                const weight = parseFloat(input.value || '0') || 0;
+                if (weight > 0 && parentWeight > 0 && weight > parentWeight + 0.001) {
+                    alert(parentName + ' નો વ્યક્તિગત ભાગ વજન મૂળ હીરાના વજન (' + parentWeight.toFixed(3) + ' ct) થી વધારે ન હોઈ શકે.');
+                    input.focus();
+                    return false;
+                }
+                splitTotal += weight;
+            }
+            if (splitTotal > 0 && parentWeight > 0 && splitTotal > parentWeight + 0.001) {
+                alert(parentName + ' ના split ભાગોનું કુલ વજન મૂળ હીરાના વજન (' + parentWeight.toFixed(3) + ' ct) થી વધારે ન હોઈ શકે.');
                 return false;
             }
-            splitTotal += weight;
         }
-        if (splitTotal > 0 && parentWeight > 0 && splitTotal > parentWeight + 0.001) {
-            alert(parentName + ' na split ભાગોનું કુલ વજન main diamond weight (' + parentWeight.toFixed(3) + ' ct) thi વધારે નથી.');
-            return false;
-        }
+    } catch (e) {
+        console.warn('Split validation error ignored:', e);
     }
     return true;
 };
