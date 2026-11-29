@@ -505,9 +505,16 @@ function apply_packet_stage_transition(
     }
 
     if (strtolower($oldStage) === 'polished'
-        && in_array(strtolower($destStage), ['boil', 'weekly_boil', 'boil_polish'], true)
-        && in_array(strtolower($polishBillingType), ['scap', 'coating', 'normal'], true)) {
-        $assignedFactoryTypeToSave = strtolower($polishBillingType);
+        && in_array(strtolower($destStage), ['boil', 'weekly_boil', 'boil_polish'], true)) {
+        if (in_array(strtolower($polishBillingType), ['scap', 'coating', 'normal'], true)) {
+            $assignedFactoryTypeToSave = strtolower($polishBillingType);
+        } else {
+            $pktId = (int)$packet['id'];
+            $pktWt = (float)($packet['polish_weight'] ?? 0) > 0 ? (float)$packet['polish_weight'] : (float)($packet['current_weight'] ?? $packet['weight']);
+            $pPartyId = (int)($packet['assigned_party_id'] ?? 0);
+            $labourInfo = get_packet_factory_labour_info($pdo, $pktId, $pktWt, $pPartyId > 0 ? $pPartyId : null);
+            $assignedFactoryTypeToSave = !empty($labourInfo['auto_type']) ? $labourInfo['auto_type'] : 'normal';
+        }
     }
     $requiredDestRole = $stagePartyRoles[$destStage] ?? null;
     if ($requiredDestRole !== null && $candidatePartyId <= 0) {
@@ -904,9 +911,20 @@ try {
             }
             $isPolishedToBilling = $oldPacketStage === 'polished'
                 && in_array(strtolower(trim($targetStage)), ['boil', 'weekly_boil', 'boil_polish'], true);
-            if ($isPolishedToBilling
-                && !in_array(strtolower($polishBillingType), ['scap', 'coating', 'normal'], true)) {
-                $missingPolishBillingTypes[] = (string)($packet['packet_no'] ?: ('#' . (int)$packet['id']));
+            if ($isPolishedToBilling) {
+                $pktId = (int)$packet['id'];
+                $pktWt = (float)($packet['polish_weight'] ?? 0) > 0 ? (float)$packet['polish_weight'] : (float)($packet['current_weight'] ?? $packet['weight']);
+                $pPartyId = (int)($packet['assigned_party_id'] ?? 0);
+                $labourInfo = get_packet_factory_labour_info($pdo, $pktId, $pktWt, $pPartyId > 0 ? $pPartyId : null);
+                if (!empty($labourInfo['requires_choice'])) {
+                    if (!in_array(strtolower($polishBillingType), ['coating', 'normal'], true)) {
+                        $missingPolishBillingTypes[] = (string)($packet['packet_no'] ?: ('#' . $pktId));
+                    }
+                } else {
+                    if (empty($polishBillingType)) {
+                        $polishBillingType = !empty($labourInfo['auto_type']) ? $labourInfo['auto_type'] : (!empty($packet['assigned_factory_type']) ? $packet['assigned_factory_type'] : 'normal');
+                    }
+                }
             }
             $packetIdForDate = (int)$packet['id'];
             $candidateDate = trim((string)($packetReturnDates[$packetIdForDate] ?? $returnDate));
