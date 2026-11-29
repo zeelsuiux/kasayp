@@ -266,14 +266,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             ls_status = ?,
             weight = ?,
             polish_weight = ?,
-            tops_weight = tops_weight + ?
+            tops_weight = tops_weight + ?,
+            current_weight = CASE WHEN ? > 0 THEN ? ELSE current_weight END,
+            predicted_polish_weight = CASE WHEN ? > 0 THEN ? ELSE predicted_polish_weight END
             WHERE id = ?");
 
         $finalPktWeight = ($usePartWeight > 0 && $usePartWeight < (float)$packet['weight']) ? $usePartWeight : (float)$packet['weight'];
+        $passedRecentWt = (float)($_POST['current_weight'] ?? $_POST['present_weight'] ?? 0);
+        $passedPredPolish = (float)($_POST['predicted_polish_weight'] ?? 0);
 
         $upd->execute([
             $newStage, $location, $partyId, $assignedFactoryType, $shape, $canMakeSecond, $secondaryShape,
-            $lsRequired, $lsStatus, $finalPktWeight, $polishWeight, $topsWeight, $packet['id']
+            $lsRequired, $lsStatus, $finalPktWeight, $polishWeight, $topsWeight,
+            $passedRecentWt, $passedRecentWt,
+            $passedPredPolish, $passedPredPolish,
+            $packet['id']
         ]);
 
         if ($isSarin && $isFactory) {

@@ -385,7 +385,9 @@ function apply_packet_stage_transition(
     string $returnDate = '',
     float $presentWeight = 0,
     string $polishBillingType = '',
-    float $polishWeight = 0
+    float $polishWeight = 0,
+    string $expectedShape = '',
+    float $predictedPolishWeight = 0
 ): array {
     $packetId = (int)$packet['id'];
     $oldStage = (string)($packet['current_stage'] ?? 'galaxy');
@@ -421,9 +423,9 @@ function apply_packet_stage_transition(
     }
 
     if ($presentWeight > 0) {
-        $packet['weight'] = $presentWeight;
-        $packet['original_weight'] = $presentWeight;
         $packet['current_weight'] = $presentWeight;
+        $packet['weight'] = $presentWeight;
+        // Do NOT overwrite original_weight; original_weight must remain the initial diamond carat weight
     } else {
         $existingWeight = max(
             (float)($packet['current_weight'] ?? 0),
@@ -458,7 +460,6 @@ function apply_packet_stage_transition(
         }
         $packet['current_weight'] = $presentWeight;
         $packet['weight'] = $presentWeight;
-        $packet['original_weight'] = $presentWeight;
     }
 
     $lsStatus = $packet['ls_status'] ?? 'pending';
@@ -596,15 +597,17 @@ function apply_packet_stage_transition(
         status = ?,
         current_weight = CASE WHEN ? > 0 THEN ? WHEN ? > 0 THEN ? ELSE current_weight END,
         weight = CASE WHEN ? > 0 THEN ? WHEN ? > 0 THEN ? ELSE weight END,
-        original_weight = CASE WHEN ? > 0 THEN ? ELSE original_weight END,
-        polish_weight = CASE WHEN ? > 0 THEN ? ELSE polish_weight END
+        polish_weight = CASE WHEN ? > 0 THEN ? ELSE polish_weight END,
+        expected_shape = CASE WHEN ? != '' THEN ? ELSE expected_shape END,
+        predicted_polish_weight = CASE WHEN ? > 0 THEN ? ELSE predicted_polish_weight END
         WHERE id = ?");
     $upd->execute([
         $destStage, $newLocation, $targetPacketPartyId, $assignedFactoryTypeToSave, $lsStatus, $packetStatus,
         $presentWeight, $presentWeight, $polishWeight, $polishWeight,
         $presentWeight, $presentWeight, $polishWeight, $polishWeight,
-        $presentWeight, $presentWeight,
         $polishWeight, $polishWeight,
+        $expectedShape, $expectedShape,
+        $predictedPolishWeight, $predictedPolishWeight,
         $packetId
     ]);
 
@@ -832,7 +835,7 @@ try {
         $validatedPacketReturnDates = [];
         $sarinToFactoryErrors = [];
         $missingPolishBillingTypes = [];
-        foreach ($packets as $packet) {
+        foreach ($packets as &$packet) {
             $packetIdForDate = (int)$packet['id'];
             $oldPacketStage = strtolower(trim((string)($packet['current_stage'] ?? '')));
             $resolvedDestStage = $isNextMode
@@ -936,6 +939,7 @@ try {
             }
             $validatedPacketReturnDates[$packetIdForDate] = $candidateDate;
         }
+        unset($packet);
 
         if (!empty($sarinToFactoryErrors)) {
             throw new \InvalidArgumentException(
@@ -1197,6 +1201,9 @@ try {
             }
         }
 
+        $pktShape = trim((string)($packetPredictedShapes[(int)$pkt['id']] ?? (count($packets) === 1 ? $predictedShape : '')));
+        $pktPredPolish = (float)($packetPredictedPolishWeights[(int)$pkt['id']] ?? (count($packets) === 1 ? ($predictedPolishWeight ?? 0) : 0));
+
         $res = apply_packet_stage_transition(
             $pdo,
             $pkt,
@@ -1214,7 +1221,9 @@ try {
             (string)($validatedPacketReturnDates[(int)$pkt['id']] ?? $packetReturnDates[(int)$pkt['id']] ?? $returnDate),
             (float)($packetPresentWeights[(int)$pkt['id']] ?? (count($packets) === 1 ? $presentWeight : (float)($pkt['current_weight'] ?? $pkt['weight'] ?? 0))),
             $polishBillingType,
-            (float)($packetPolishWeights[(int)$pkt['id']] ?? $polishWeight)
+            (float)($packetPolishWeights[(int)$pkt['id']] ?? $polishWeight),
+            $pktShape,
+            $pktPredPolish
         );
         $updatedPackets[] = $res;
     }

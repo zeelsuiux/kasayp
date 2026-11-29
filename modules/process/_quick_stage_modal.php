@@ -1443,12 +1443,16 @@ function submitQuickStageUpdate() {
             }
         });
         postData.append('packet_predicted_shapes', JSON.stringify(packetPredictedShapes));
+    } else if (packetId) {
+        const rowShapeSelect = document.querySelector(`select[name="packet_predicted_shapes[${packetId}]"]`);
+        const effShape = (rowShapeSelect && rowShapeSelect.value) ? rowShapeSelect.value : shapeVal;
+        if (effShape) {
+            postData.append('predicted_shape', effShape);
+            postData.append('packet_predicted_shapes', JSON.stringify({ [packetId]: effShape }));
+        }
     }
 
     const predPolishVal = parseFloat(document.getElementById('qmodal_predicted_polish_weight')?.value || '0') || 0;
-    if (predPolishVal > 0) {
-        postData.append('predicted_polish_weight', predPolishVal.toFixed(3));
-    }
     const packetPredictedPolishWeights = {};
     if (packetIds) {
         packetIds.split(',').forEach(id => {
@@ -1461,8 +1465,14 @@ function submitQuickStageUpdate() {
             }
         });
         postData.append('packet_predicted_polish_weights', JSON.stringify(packetPredictedPolishWeights));
-    } else if (packetId && predPolishVal > 0) {
-        postData.append('packet_predicted_polish_weights', JSON.stringify({ [packetId]: predPolishVal.toFixed(3) }));
+    } else if (packetId) {
+        const rowPredInput = document.querySelector(`input[name="packet_predicted_polish_weights[${packetId}]"]`);
+        const rVal = parseFloat(rowPredInput?.value || '0') || 0;
+        const effPredPolish = predPolishVal > 0 ? predPolishVal : rVal;
+        if (effPredPolish > 0) {
+            postData.append('predicted_polish_weight', effPredPolish.toFixed(3));
+            postData.append('packet_predicted_polish_weights', JSON.stringify({ [packetId]: effPredPolish.toFixed(3) }));
+        }
     }
     const packetReturnDates = {};
     if (packetIds) {
@@ -1494,13 +1504,14 @@ function submitQuickStageUpdate() {
         });
         postData.append('packet_present_weights', JSON.stringify(packetPresentWeights));
     } else if (packetId) {
+        const presInput = document.querySelector(`input[name="packet_present_weights[${packetId}]"]`);
         const cb = document.querySelector(`.pkt-bulk-cb[data-id="${packetId}"]`);
         const tr = cb?.closest('tr');
         const origInput = tr?.querySelector('input[name^="packet_original_weights["]');
-        const presInput = tr?.querySelector('input[name^="packet_present_weights["]');
         const wt = parseFloat(presInput?.value || origInput?.value || cb?.getAttribute('data-weight') || '0') || presentWeight;
         if (wt > 0) {
             packetPresentWeights[packetId] = wt;
+            postData.set('present_weight', wt.toFixed(3));
         }
         postData.append('packet_present_weights', JSON.stringify(packetPresentWeights));
     }
