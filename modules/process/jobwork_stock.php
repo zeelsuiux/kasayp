@@ -1043,114 +1043,114 @@ $normActiveStage = normalize_process_stage($filterStage);
                                         <thead>
                                             <?php if ($cardStage === 'lot'): ?>
                                                 <tr>
-                                                    <th class="ps-3" style="width: 38px;"></th>
-                                                    <th style="width: 50px;">Sr No.</th>
-                                                    <th style="width: 100px;">Kapan No</th>
-                                                    <th style="width: 120px;">Packet No.</th>
-                                                    <th style="width: 120px;">Actual Weight</th>
-                                                    <th style="width: 130px;">Loting Complete Date</th>
-                                                    <th style="width: 100px;" data-col="action">Action</th>
+                                                    <th class="ps-2 text-center" style="width: 28px;"></th>
+                                                    <th class="text-center" style="width: 32px;">#</th>
+                                                    <th style="width: 75px;">Kapan<br>No.</th>
+                                                    <th style="width: 80px;">Packet<br>No.</th>
+                                                    <th class="text-end" style="width: 85px;">Actual<br>Weight</th>
+                                                    <th style="width: 95px;">Loting<br>Date</th>
+                                                    <th class="text-center" style="width: 65px;" data-col="action">Action</th>
                                                 </tr>
                                             <?php elseif ($cardStage === 'galaxy'): ?>
                                                 <tr>
-                                                    <th class="ps-3" style="width: 38px;"></th>
-                                                    <th style="width: 50px;">Sr No.</th>
-                                                    <th style="width: 120px;">Galaxy Issue Date</th>
-                                                    <th style="width: 100px;">Kapan No.</th>
-                                                    <th style="width: 120px;">Packet No.</th>
-                                                    <th style="width: 120px;">Actual Weight</th>
-                                                    <th style="width: 125px;">Return Date</th>
-                                                    <th style="width: 150px;">Galaxy Assign Name</th>
-                                                    <th style="width: 100px;" data-col="action">Action</th>
+                                                    <th class="ps-2 text-center" style="width: 28px;"></th>
+                                                    <th class="text-center" style="width: 32px;">#</th>
+                                                    <th style="width: 80px;">Galaxy<br>Issue Date</th>
+                                                    <th style="width: 75px;">Kapan<br>No.</th>
+                                                    <th style="width: 80px;">Packet<br>No.</th>
+                                                    <th class="text-end" style="width: 85px;">Actual<br>Weight</th>
+                                                    <th class="text-end" style="width: 105px;">Return<br>Date</th>
+                                                    <th style="width: 85px;">Galaxy<br>Assign</th>
+                                                    <th class="text-center" style="width: 65px;" data-col="action">Action</th>
                                                 </tr>
                                             <?php elseif ($cardStage === 'qc_galaxy'): ?>
                                                 <tr>
-                                                    <th class="ps-3" style="width: 38px;"></th>
-                                                    <th style="width: 50px;">Sr No.</th>
-                                                    <th style="width: 125px;">Galaxy QC Issue Date</th>
-                                                    <th style="width: 100px;">Kapan No.</th>
-                                                    <th style="width: 120px;">Packet No.</th>
-                                                    <th style="width: 110px;">Actual Weight</th>
-                                                    <th style="width: 125px;">Return Date</th>
-                                                    <th style="width: 150px;">Galaxy QC Assign Name</th>
-                                                    <th style="width: 100px;" data-col="action">Action</th>
+                                                    <th class="ps-2 text-center" style="width: 28px;"></th>
+                                                    <th class="text-center" style="width: 32px;">#</th>
+                                                    <th style="width: 80px;">QC Galaxy<br>Issue Date</th>
+                                                    <th style="width: 75px;">Kapan<br>No.</th>
+                                                    <th style="width: 80px;">Packet<br>No.</th>
+                                                    <th class="text-end" style="width: 85px;">Actual<br>Weight</th>
+                                                    <th class="text-end" style="width: 105px;">Return<br>Date</th>
+                                                    <th style="width: 85px;">QC Galaxy<br>Assign</th>
+                                                    <th class="text-center" style="width: 65px;" data-col="action">Action</th>
                                                 </tr>
                                             <?php elseif ($cardStage === 'ls'): ?>
                                                 <tr>
-                                                    <th class="ps-3" style="width: 38px;"></th>
-                                                    <th style="width: 50px;">Sr No.</th>
-                                                    <th style="width: 120px;">LS Issue Date</th>
-                                                    <th style="width: 100px;">Kapan No.</th>
-                                                    <th style="width: 120px;">Packet No.</th>
-                                                    <th style="width: 120px;">Actual Weight</th>
-                                                    <th style="width: 125px;">Return Date</th>
-                                                    <th style="width: 150px;">Ls Assign Name</th>
-                                                    <th style="width: 100px;" data-col="action">Action</th>
+                                                    <th class="ps-2 text-center" style="width: 28px;"></th>
+                                                    <th class="text-center" style="width: 32px;">#</th>
+                                                    <th style="width: 80px;">LS<br>Issue Date</th>
+                                                    <th style="width: 75px;">Kapan<br>No.</th>
+                                                    <th style="width: 80px;">Packet<br>No.</th>
+                                                    <th class="text-end" style="width: 85px;">Actual<br>Weight</th>
+                                                    <th class="text-end" style="width: 105px;">Return<br>Date</th>
+                                                    <th style="width: 85px;">LS<br>Assign</th>
+                                                    <th class="text-center" style="width: 65px;" data-col="action">Action</th>
                                                 </tr>
                                             <?php elseif ($cardStage === 'sarin'): ?>
                                                 <tr>
-                                                    <th class="ps-3" style="width: 38px;"></th>
-                                                    <th style="width: 50px;">Sr No.</th>
-                                                    <th style="width: 130px;">Sarin Issue Date</th>
-                                                    <th>Kapan No.</th>
-                                                    <th>Packet No.</th>
-                                                    <th style="width: 140px;">Predicted Shape</th>
-                                                    <th class="text-end" style="width: 135px;">Predicted Polish Wt</th>
-                                                    <th class="text-end" style="width: 115px;">Actual Weight</th>
-                                                    <th class="text-end" style="width: 125px;">Recent Weight</th>
-                                                    <th class="text-end" style="width: 145px;">Return Date</th>
-                                                    <th>Sarin Assign Name</th>
-                                                    <th class="text-end pe-4" data-col="action" style="width: 130px;">Action</th>
+                                                    <th class="ps-2 text-center" style="width: 28px;"></th>
+                                                    <th class="text-center" style="width: 32px;">#</th>
+                                                    <th style="width: 78px;">Sarin<br>Issue Date</th>
+                                                    <th style="width: 75px;">Kapan<br>No.</th>
+                                                    <th style="width: 80px;">Packet<br>No.</th>
+                                                    <th style="width: 95px;">Predicted<br>Shape</th>
+                                                    <th class="text-end" style="width: 86px;">Predicted<br>Polish Wt</th>
+                                                    <th class="text-end" style="width: 68px;">Actual<br>Weight</th>
+                                                    <th class="text-end" style="width: 86px;">Recent<br>Weight</th>
+                                                    <th class="text-end" style="width: 105px;">Return<br>Date</th>
+                                                    <th style="width: 80px;">Sarin<br>Assign</th>
+                                                    <th class="text-center" data-col="action" style="width: 65px;">Action</th>
                                                 </tr>
                                             <?php elseif ($cardStage === 'factory'): ?>
                                                 <tr>
-                                                    <th class="ps-3" style="width: 38px;"></th>
-                                                    <th style="width: 50px;">Sr No.</th>
-                                                    <th style="width: 130px;">Factory Issue Date</th>
-                                                    <th>Kapan No.</th>
-                                                    <th>Packet No.</th>
-                                                    <th style="width: 110px;">Predicted Shape</th>
-                                                    <th class="text-end" style="width: 130px;">Predicted Polish Wt</th>
-                                                    <th class="text-end" style="width: 115px;">Actual Weight</th>
-                                                    <th class="text-end" style="width: 125px;">Recent Weight</th>
-                                                    <th class="text-end" style="width: 145px;">Return Date</th>
-                                                    <th>Factory Assign Name</th>
-                                                    <th class="text-end pe-4" data-col="action" style="width: 130px;">Action</th>
+                                                    <th class="ps-2 text-center" style="width: 28px;"></th>
+                                                    <th class="text-center" style="width: 32px;">#</th>
+                                                    <th style="width: 78px;">Factory<br>Issue Date</th>
+                                                    <th style="width: 75px;">Kapan<br>No.</th>
+                                                    <th style="width: 80px;">Packet<br>No.</th>
+                                                    <th style="width: 80px;">Predicted<br>Shape</th>
+                                                    <th class="text-end" style="width: 78px;">Predicted<br>Polish Wt</th>
+                                                    <th class="text-end" style="width: 68px;">Actual<br>Weight</th>
+                                                    <th class="text-end" style="width: 86px;">Recent<br>Weight</th>
+                                                    <th class="text-end" style="width: 105px;">Return<br>Date</th>
+                                                    <th style="width: 80px;">Factory<br>Assign</th>
+                                                    <th class="text-center" data-col="action" style="width: 65px;">Action</th>
                                                 </tr>
                                             <?php elseif ($cardStage === 'polished'): ?>
                                                 <tr>
-                                                    <th class="ps-3" style="width: 38px;"></th>
-                                                    <th style="width: 45px;">Sr No.</th>
-                                                    <th style="width: 125px;">Lotting Date</th>
-                                                    <th style="width: 135px;">Polished Issue Date</th>
-                                                    <th>Kapan No.</th>
-                                                    <th>Packet No.</th>
-                                                    <th style="width: 110px;">Predicted Shape</th>
-                                                    <th class="text-end" style="width: 125px;">Predicted Polish Wt</th>
-                                                    <th class="text-end" style="width: 110px;">Actual Weight</th>
-                                                    <th class="text-end" style="width: 110px;">Recent Weight</th>
-                                                    <th class="text-end" style="width: 130px;">Polished Weight</th>
-                                                    <th class="text-end" style="width: 140px;">Return Date</th>
-                                                    <th>Factory Assign Name</th>
-                                                    <th class="text-end pe-4" data-col="action" style="width: 130px;">Action</th>
+                                                    <th class="ps-2 text-center" style="width: 28px;"></th>
+                                                    <th class="text-center" style="width: 32px;">#</th>
+                                                    <th style="width: 72px;">Lotting<br>Date</th>
+                                                    <th style="width: 78px;">Polished<br>Issue Date</th>
+                                                    <th style="width: 75px;">Kapan<br>No.</th>
+                                                    <th style="width: 80px;">Packet<br>No.</th>
+                                                    <th style="width: 75px;">Predicted<br>Shape</th>
+                                                    <th class="text-end" style="width: 75px;">Predicted<br>Polish Wt</th>
+                                                    <th class="text-end" style="width: 65px;">Actual<br>Weight</th>
+                                                    <th class="text-end" style="width: 65px;">Recent<br>Weight</th>
+                                                    <th class="text-end" style="width: 86px;">Polished<br>Weight</th>
+                                                    <th class="text-end" style="width: 105px;">Return<br>Date</th>
+                                                    <th style="width: 80px;">Factory<br>Assign</th>
+                                                    <th class="text-center" data-col="action" style="width: 65px;">Action</th>
                                                 </tr>
                                             <?php else: ?>
                                                 <tr>
-                                                    <th class="ps-3" style="width: 38px;"></th>
-                                                    <th style="width: 45px;">#</th>
-                                                    <th>પેકેટ / ડાયમંડ</th>
+                                                    <th class="ps-2 text-center" style="width: 28px;"></th>
+                                                    <th class="text-center" style="width: 32px;">#</th>
+                                                    <th>પેકેટ /<br>ડાયમંડ</th>
                                                     <th>બારકોડ</th>
                                                     <th>સ્ટેજ</th>
-                                                    <th>Predicted Shape</th>
-                                                    <th class="text-end">Predicted Polish Wt</th>
-                                                    <th class="text-end">Polished Weight</th>
+                                                    <th>Predicted<br>Shape</th>
+                                                    <th class="text-end">Predicted<br>Polish Wt</th>
+                                                    <th class="text-end">Polished<br>Weight</th>
                                                     <th class="text-end">Diff</th>
-                                                    <th class="text-end">મૂળ વજન</th>
-                                                    <th class="text-end">હાજર વજન</th>
-                                                    <th class="text-end">રિટર્ન તારીખ</th>
-                                                    <th>સ્થળ / પાર્ટી</th>
+                                                    <th class="text-end">મૂળ<br>વજન</th>
+                                                    <th class="text-end">હાજર<br>વજન</th>
+                                                    <th class="text-end">રિટર્ન<br>તારીખ</th>
+                                                    <th>સ્થળ /<br>પાર્ટી</th>
                                                     <th>સ્થિતિ</th>
-                                                    <th class="text-end pe-4" data-col="action">એક્શન</th>
+                                                    <th class="text-center" data-col="action">એક્શન</th>
                                                 </tr>
                                             <?php endif; ?>
                                         </thead>
@@ -1386,30 +1386,30 @@ $normActiveStage = normalize_process_stage($filterStage);
                                                                 <?= e($pktDisplay) ?>
                                                             </a>
                                                         </td>
-                                                        <td>
-                                                            <div class="input-group input-group-sm" style="width: 115px;">
+                                                        <td class="text-end">
+                                                            <div class="input-group input-group-sm ms-auto" style="width: 86px;">
                                                                 <input type="number"
                                                                        name="packet_original_weights[<?= (int)$row['id'] ?>]"
                                                                        value="<?= $rOrigWt > 0 ? number_format($rOrigWt, 3, '.', '') : '' ?>"
                                                                        step="0.001" min="0" placeholder="0.000"
-                                                                       class="form-control font-mono fw-bold text-end jobwork-original-weight"
+                                                                       class="form-control font-mono fw-bold text-end px-1 jobwork-original-weight"
                                                                        title="Actual Weight">
                                                                 <span class="input-group-text font-mono small px-1">ct</span>
                                                             </div>
                                                         </td>
-                                                        <td>
+                                                        <td class="text-end">
                                                             <input type="date"
                                                                    name="packet_return_dates[<?= (int)$row['id'] ?>]"
                                                                    value="<?= e($row['current_return_date'] ?? '') ?>"
-                                                                   class="form-control form-control-sm font-mono"
-                                                                   style="width: 125px;"
+                                                                   class="form-control form-control-sm font-mono ms-auto px-1"
+                                                                   style="width: 108px;"
                                                                    oninput="syncPacketTableReturnDate(this, <?= (int)$row['id'] ?>)"
                                                                    title="Return Date">
                                                         </td>
                                                         <td>
                                                             <span class="fw-semibold text-dark small"><?= e($row['party_name'] ?: '—') ?></span>
                                                         </td>
-                                                        <td class="text-nowrap" data-col="action">
+                                                        <td class="text-center text-nowrap px-1" data-col="action">
                                                             <?php $renderActionButtons($row, $rNoDisplay, $rCurWt, $rawSt, $canReassort); ?>
                                                         </td>
                                                     </tr>
@@ -1453,7 +1453,7 @@ $normActiveStage = normalize_process_stage($filterStage);
                                                         <td>
                                                             <select name="packet_predicted_shapes[<?= (int)$row['id'] ?>]"
                                                                     class="form-select form-select-sm fw-semibold"
-                                                                    style="min-width: 120px;"
+                                                                    style="width: 95px; min-width: 90px; padding: 1px 3px; font-size: 0.76rem;"
                                                                     title="Predicted Shape">
                                                                 <option value="" <?= empty($row['expected_shape']) ? 'selected' : '' ?>>પસંદ કરો</option>
                                                                 <?php foreach (['Round' => 'Round Brilliant', 'Princess' => 'Princess', 'Emerald' => 'Emerald', 'Oval' => 'Oval', 'Pear' => 'Pear', 'Marquise' => 'Marquise', 'Cushion' => 'Cushion'] as $shapeValue => $shapeLabel): ?>
@@ -1462,12 +1462,12 @@ $normActiveStage = normalize_process_stage($filterStage);
                                                             </select>
                                                         </td>
                                                         <td class="text-end">
-                                                            <div class="input-group input-group-sm ms-auto" style="width: 110px;">
+                                                            <div class="input-group input-group-sm ms-auto" style="width: 86px;">
                                                                 <input type="number"
                                                                        name="packet_predicted_polish_weights[<?= (int)$row['id'] ?>]"
                                                                        value="<?= $predictedPolishWt > 0 ? number_format($predictedPolishWt, 3, '.', '') : '' ?>"
                                                                        step="0.001" min="0"
-                                                                       class="form-control font-mono fw-bold text-end"
+                                                                       class="form-control font-mono fw-bold text-end px-1"
                                                                        placeholder="0.000"
                                                                        title="Predicted Polish Weight">
                                                                 <span class="input-group-text font-mono small px-1">ct</span>
@@ -1477,12 +1477,12 @@ $normActiveStage = normalize_process_stage($filterStage);
                                                             <?= $rOrigWt > 0 ? format_carat($rOrigWt) : '—' ?>
                                                         </td>
                                                         <td class="text-end">
-                                                            <div class="input-group input-group-sm ms-auto" style="width: 110px;">
+                                                            <div class="input-group input-group-sm ms-auto" style="width: 86px;">
                                                                 <input type="number"
                                                                        name="packet_present_weights[<?= (int)$row['id'] ?>]"
                                                                        value="<?= number_format($rCurWt, 3, '.', '') ?>"
                                                                        step="0.001" min="0"
-                                                                       class="form-control font-mono fw-bold text-end jobwork-present-weight"
+                                                                       class="form-control font-mono fw-bold text-end px-1 jobwork-present-weight"
                                                                        title="Recent Weight">
                                                                 <span class="input-group-text font-mono small px-1">ct</span>
                                                             </div>
@@ -1491,15 +1491,15 @@ $normActiveStage = normalize_process_stage($filterStage);
                                                             <input type="date"
                                                                    name="packet_return_dates[<?= (int)$row['id'] ?>]"
                                                                    value="<?= e($row['current_return_date'] ?? '') ?>"
-                                                                   class="form-control form-control-sm font-mono ms-auto"
-                                                                   style="width: 135px;"
+                                                                   class="form-control form-control-sm font-mono ms-auto px-1"
+                                                                   style="width: 108px;"
                                                                    oninput="syncPacketTableReturnDate(this, <?= (int)$row['id'] ?>)"
                                                                    title="Return Date">
                                                         </td>
                                                         <td>
                                                             <span class="fw-semibold text-dark small"><?= e($row['party_name'] ?: '—') ?></span>
                                                         </td>
-                                                        <td class="text-end pe-4 text-nowrap" data-col="action">
+                                                        <td class="text-center text-nowrap px-1" data-col="action">
                                                             <?php $renderActionButtons($row, $rNoDisplay, $rCurWt, $rawSt, $canReassort); ?>
                                                         </td>
                                                     </tr>
@@ -1545,12 +1545,12 @@ $normActiveStage = normalize_process_stage($filterStage);
                                                             <?= $rOrigWt > 0 ? format_carat($rOrigWt) : '—' ?>
                                                         </td>
                                                         <td class="text-end">
-                                                            <div class="input-group input-group-sm ms-auto" style="width: 110px;">
+                                                            <div class="input-group input-group-sm ms-auto" style="width: 86px;">
                                                                 <input type="number"
                                                                        name="packet_present_weights[<?= (int)$row['id'] ?>]"
                                                                        value="<?= number_format($rCurWt, 3, '.', '') ?>"
                                                                        step="0.001" min="0"
-                                                                       class="form-control font-mono fw-bold text-end jobwork-present-weight"
+                                                                       class="form-control font-mono fw-bold text-end px-1 jobwork-present-weight"
                                                                        title="Recent Weight">
                                                                 <span class="input-group-text font-mono small px-1">ct</span>
                                                             </div>
@@ -1559,15 +1559,15 @@ $normActiveStage = normalize_process_stage($filterStage);
                                                             <input type="date"
                                                                    name="packet_return_dates[<?= (int)$row['id'] ?>]"
                                                                    value="<?= e($row['current_return_date'] ?? '') ?>"
-                                                                   class="form-control form-control-sm font-mono ms-auto"
-                                                                   style="width: 135px;"
+                                                                   class="form-control form-control-sm font-mono ms-auto px-1"
+                                                                   style="width: 108px;"
                                                                    oninput="syncPacketTableReturnDate(this, <?= (int)$row['id'] ?>)"
                                                                    title="Return Date">
                                                         </td>
                                                         <td>
                                                             <span class="fw-semibold text-dark small"><?= e($row['party_name'] ?: '—') ?></span>
                                                         </td>
-                                                        <td class="text-end pe-4 text-nowrap" data-col="action">
+                                                        <td class="text-center text-nowrap px-1" data-col="action">
                                                             <?php $renderActionButtons($row, $rNoDisplay, $rCurWt, $rawSt, $canReassort); ?>
                                                         </td>
                                                     </tr>
@@ -1619,12 +1619,12 @@ $normActiveStage = normalize_process_stage($filterStage);
                                                             <?= format_carat($rCurWt) ?>
                                                         </td>
                                                         <td class="text-end">
-                                                            <div class="input-group input-group-sm ms-auto" style="width: 115px;">
+                                                            <div class="input-group input-group-sm ms-auto" style="width: 86px;">
                                                                 <input type="number"
                                                                        name="packet_polish_weights[<?= (int)$row['id'] ?>]"
                                                                        value="<?= $storedPolishWt > 0 ? number_format($storedPolishWt, 3, '.', '') : '' ?>"
                                                                        step="0.001" min="0"
-                                                                       class="form-control font-mono fw-bold text-end text-success"
+                                                                       class="form-control font-mono fw-bold text-end text-success px-1"
                                                                        placeholder="0.000"
                                                                        title="Polished Weight"
                                                                        oninput="syncPacketTablePolishWeight(this, <?= (int)$row['id'] ?>)">
@@ -1635,15 +1635,15 @@ $normActiveStage = normalize_process_stage($filterStage);
                                                             <input type="date"
                                                                    name="packet_return_dates[<?= (int)$row['id'] ?>]"
                                                                    value="<?= e($row['current_return_date'] ?? '') ?>"
-                                                                   class="form-control form-control-sm font-mono ms-auto"
-                                                                   style="width: 135px;"
+                                                                   class="form-control form-control-sm font-mono ms-auto px-1"
+                                                                   style="width: 108px;"
                                                                    oninput="syncPacketTableReturnDate(this, <?= (int)$row['id'] ?>)"
                                                                    title="Return Date">
                                                         </td>
                                                         <td>
                                                             <span class="fw-semibold text-dark small"><?= e($row['previous_factory_name'] ?: ($row['party_name'] ?: '—')) ?></span>
                                                         </td>
-                                                        <td class="text-end pe-4 text-nowrap" data-col="action">
+                                                        <td class="text-center text-nowrap px-1" data-col="action">
                                                             <?php $renderActionButtons($row, $rNoDisplay, $rCurWt, $rawSt, $canReassort); ?>
                                                         </td>
                                                     </tr>
@@ -2162,28 +2162,49 @@ function toggleAllJwStockKapans(expand) {
     transition: transform 0.25s ease;
 }
 .jobwork-table-compact {
-    width: max-content !important;
+    width: 100% !important;
     min-width: 0 !important;
+    table-layout: auto;
 }
 .jw-rep-collapse .table-diamond th,
 .jw-rep-collapse .table-diamond td {
-    padding: 6px 8px !important;
+    padding: 3px 4px !important;
     vertical-align: middle;
+}
+.jw-rep-collapse .table-diamond thead th {
+    white-space: normal !important;
+    word-break: normal;
+    overflow-wrap: break-word;
+    font-size: 0.69rem !important;
+    line-height: 1.15 !important;
+    letter-spacing: 0 !important;
+    text-transform: uppercase;
+    color: #475569;
+    background: #f8fafc !important;
+    padding: 5px 3px !important;
 }
 .jw-rep-collapse .table-diamond th[data-col="action"],
 .jw-rep-collapse .table-diamond td[data-col="action"] {
     width: auto !important;
-    min-width: 110px !important;
-    max-width: none !important;
-    text-align: left !important;
+    min-width: 65px !important;
+    text-align: center !important;
+    padding: 2px 2px !important;
 }
 .jw-rep-collapse .table-diamond td .input-group-sm > .form-control,
 .jw-rep-collapse .table-diamond td .input-group-sm > .input-group-text,
 .jw-rep-collapse .table-diamond td input[type="date"].form-control-sm,
 .jw-rep-collapse .table-diamond td select.form-select-sm {
-    padding: 2px 6px;
-    font-size: 0.8rem;
-    height: 28px;
+    padding: 1px 4px !important;
+    font-size: 0.75rem !important;
+    height: 25px !important;
+}
+.jw-rep-collapse .table-diamond td .input-group-text {
+    padding: 0 3px !important;
+    font-size: 0.68rem !important;
+}
+.jw-rep-collapse .table-diamond td .btn-sm {
+    padding: 1px 6px !important;
+    font-size: 0.70rem !important;
 }
 </style>
 
