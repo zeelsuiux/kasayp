@@ -1843,9 +1843,6 @@ $normActiveStage = normalize_process_stage($filterStage);
                                                     </div>
                                                 </td>
                                                 <td colspan="<?= $rightColspan ?>" class="text-end pe-3">
-                                                    <button type="submit" class="btn btn-sm btn-success px-3 fw-bold">
-                                                        <?= svg_icon('check', 'me-1') ?>Save
-                                                    </button>
                                                 </td>
                                             </tr>
                                         </tfoot>
